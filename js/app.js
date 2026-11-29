@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.4.3";
+const VERSION = "3.5.0";
 
 /* ---------- נתונים נגזרים ---------- */
 // כמה אימונים באותו יום: האימון השני והלאה מסומנים במספר
@@ -342,13 +342,39 @@ function viewPlan(id) {
      <div class="sheet-actions" style="margin-top:20px"><button class="btn ball block" data-act="plan-save">שמירת התוכנית</button>${draft.id ? `<button class="btn danger block" data-act="plan-del">מחיקת התוכנית</button>` : ""}</div>`, "plans");
   $("#pt").oninput = (e) => (draft.title = e.target.value);
 }
-function pickDrills(stage, selected, onDone, { single = false, exclude = [] } = {}) {
+function pickDrills(stage, selected, onDone, { single = false, exclude = [], groupGrades = [] } = {}) {
   const list = drillsAll().filter((d) => d.stage === stage && !exclude.includes(d.id)).sort((a, b) => a.name.localeCompare(b.name, "he"));
+  const opts = [["all", "כל התרגילים"], ...(groupGrades.length ? [["grp", "מתאימים לקבוצה (" + gradesLabel(groupGrades) + ")"]] : []), ...GRADES.map(([n, l]) => [String(n), "כיתה " + l])];
   openSheet(`<h2>${STAGE[stage].label}: ${single ? "בחירת תרגיל" : "בחירת תרגילים"}</h2><form id="pk">
-    <div class="picklist">${list.map((d) => `<label class="pickrow"><input type="${single ? "radio" : "checkbox"}" name="d" value="${d.id}" ${selected.includes(d.id) ? "checked" : ""}>
-      <span><b>${esc(d.name)}</b><small>${d.minutes} דק׳${d.focus ? " · " + FOCUS[d.focus] : ""}${d.grades?.length ? " · " + gradesLabel(d.grades) : ""}</small></span></label>`).join("") || '<p class="sub">אין תרגילים בשלב הזה. אפשר להוסיף בספרייה.</p>'}</div>
+    <div class="field"><label for="pkg">סינון לפי כיתה / גיל</label><select id="pkg">${opts.map(([v, l]) => `<option value="${v}" ${v === (groupGrades.length ? "grp" : "all") ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="picklist">${list.map((d) => `<label class="pickrow" data-g="${(d.grades || []).join(",")}"><input type="${single ? "radio" : "checkbox"}" name="d" value="${d.id}" ${selected.includes(d.id) ? "checked" : ""}>
+      <span><b>${esc(d.name)}</b><small>${d.minutes} דק׳${d.focus ? " · " + FOCUS[d.focus] : ""}${d.grades?.length ? " · " + gradesLabel(d.grades) : ""}</small></span></label>`).join("") || '<p class="sub">אין תרגילים בשלב הזה. אפשר להוסיף בספריית התרגילים.</p>'}</div>
+    <p class="sub" id="pkn" hidden>אין תרגילים מתאימים לסינון הזה.</p>
     <div class="sheet-actions sticky"><button class="btn ball block" type="submit">אישור</button><button class="btn ghost block" type="button" data-close>ביטול</button></div></form>`,
-  () => $("#pk").addEventListener("submit", (e) => { e.preventDefault(); onDone([...document.querySelectorAll("#pk input:checked")].map((i) => i.value)); closeSheet(); }));
+  () => {
+    const apply = () => { const v = $("#pkg").value, gs = v === "grp" ? groupGrades : v === "all" ? [] : [+v]; let shown = 0;
+      document.querySelectorAll("#pk .pickrow").forEach((r) => { const dg = r.dataset.g ? r.dataset.g.split(",").map(Number) : []; const ok = fitsGrades(dg, gs); r.hidden = !ok; if (ok) shown++; });
+      $("#pkn").hidden = shown > 0 || !list.length; };
+    $("#pkg").addEventListener("change", apply); apply();
+    $("#pk").addEventListener("submit", (e) => { e.preventDefault(); onDone([...document.querySelectorAll("#pk input:checked")].map((i) => i.value)); closeSheet(); });
+  });
+}
+// תרגיל שכותבים בעצמם ישירות לתוך האימון (אפשר לשמור גם בספרייה)
+function customDrillSheet(stage, onAdd) {
+  openSheet(`<h2>${STAGE[stage].label}: תרגיל חדש</h2><form id="cd">
+    <div class="field"><label for="cdn">שם התרגיל</label><input id="cdn" required></div>
+    <div class="two"><div class="field"><label for="cdm">דקות</label><input id="cdm" type="number" inputmode="numeric" min="1" max="60" value="10"></div>
+    <div class="field"><label for="cdf">תחום</label><select id="cdf"><option value="">ללא</option>${Object.entries(FOCUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div></div>
+    <div class="field"><label>כיתות מתאימות</label><div class="days" id="cdg">${GRADES.map(([n, l]) => `<label class="dayp"><input class="vh" type="checkbox" value="${n}"><span>${l}</span></label>`).join("")}</div></div>
+    <div class="field"><label for="cdd">הסבר</label><textarea id="cdd" placeholder="איך משחקים? מה המטרה?"></textarea></div>
+    <label class="check"><input type="checkbox" id="cds"> שמירה גם בספריית התרגילים</label>
+    <div class="sheet-actions sticky"><button class="btn ball block" type="submit">הוספה לאימון</button><button class="btn ghost block" type="button" data-close>ביטול</button></div></form>`,
+  () => $("#cd").addEventListener("submit", async (e) => { e.preventDefault();
+    const d = { name: $("#cdn").value.trim(), minutes: +$("#cdm").value || 10, focus: $("#cdf").value, grades: [...document.querySelectorAll("#cdg input:checked")].map((i) => +i.value), desc: $("#cdd").value.trim() };
+    if (!d.name) return;
+    let id = "my-" + Math.random().toString(36).slice(2, 8);
+    if ($("#cds").checked) { try { id = (await store.save("drills", { stage, ...d, min: 0 })).id; } catch { toast("השמירה בספרייה נכשלה"); } }
+    closeSheet(); onAdd({ id, ...d, why: "" }); }));
 }
 
 /* ---------- הגדרות ---------- */
@@ -564,8 +590,11 @@ const actions = {
   swap: (el) => { const s = curSession(), pl = planOf(s); s.plan = pl;
     if (!swapDrill(pl, el.dataset.stage, +el.dataset.i, drillsAll(), store.get("groups", s.groupId)?.grades || [])) return toast("אין עוד תרגילים בשלב הזה"); commitSession(s); rerenderSession(s.id); },
   "rm-drill": (el) => { const s = curSession(); s.plan = planOf(s); s.plan.stages[el.dataset.stage].splice(+el.dataset.i, 1); commitSession(s); rerenderSession(s.id); },
-  "add-drill": (el) => { const s = curSession(); s.plan = planOf(s); const st = el.dataset.stage;
-    pickDrills(st, [], ([id]) => { if (!id) return; s.plan.stages[st].push(snapOf(store.get("drills", id))); commitSession(s); rerenderSession(s.id); }, { single: true, exclude: s.plan.stages[st].map((d) => d.id) }); },
+  "add-drill": (el) => { const s = curSession(); s.plan = planOf(s); const st = el.dataset.stage, grades = store.get("groups", s.groupId)?.grades || [];
+    const add = (d) => { s.plan.stages[st].push(d); commitSession(s); rerenderSession(s.id); };
+    openSheet(`<h2>${STAGE[st].label}: הוספת תרגיל</h2><div class="sheet-actions"><button class="btn ball block" id="ad1">בחירה מהמאגר</button><button class="btn block" id="ad2">כתיבה בעצמי</button><button class="btn ghost block" data-close>ביטול</button></div>`,
+    () => { $("#ad1").addEventListener("click", () => pickDrills(st, [], ([id]) => { if (id) add(snapOf(store.get("drills", id))); }, { single: true, exclude: s.plan.stages[st].map((d) => d.id), groupGrades: grades }));
+      $("#ad2").addEventListener("click", () => customDrillSheet(st, add)); }); },
   "plan-new": () => { draft = null; location.hash = "#/plan/new"; },
   "plan-pick": (el) => { const st = el.dataset.stage; pickDrills(st, draft.stages[st], (ids) => { draft.stages[st] = ids; viewPlan(draft.key); }); },
   "plan-unpick": (el) => { draft.stages[el.dataset.stage] = draft.stages[el.dataset.stage].filter((i) => i !== el.dataset.id); viewPlan(draft.key); },
