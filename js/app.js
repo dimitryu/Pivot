@@ -14,9 +14,13 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.3.4";
+const VERSION = "3.4.0";
 
 /* ---------- נתונים נגזרים ---------- */
+// כמה אימונים באותו יום: האימון השני והלאה מסומנים במספר
+const sessLabel = (s) => { const same = store.all("sessions").filter((x) => x.groupId === s.groupId && x.date === s.date);
+  if (same.length < 2 && !s.seq) return fmtDate(s.date);
+  const n = [...same].sort((a, b) => (a.seq || 1) - (b.seq || 1) || (a.id < b.id ? -1 : 1)).findIndex((x) => x.id === s.id) + 1; return `${fmtDate(s.date)} · אימון ${n}`; };
 const groupColor = (g) => g?.color || COLORS[0];
 const playersOf = (gid) => store.all("players").filter((p) => p.groupId === gid).sort((a, b) => (a.name || "").localeCompare(b.name || "", "he"));
 const sessionsOf = (gid) => store.all("sessions").filter((s) => s.groupId === gid).sort((a, b) => b.date.localeCompare(a.date));
@@ -110,7 +114,7 @@ function viewGroup(gid, tab = "players") {
     body = matchesView(g);
   } else if (tab === "sessions") {
     const rows = sessions.map((s) => { const pl = planOf(s), n = s.notes ? esc(s.notes.slice(0, 70)) + (s.notes.length > 70 ? "…" : "") : "";
-      return `<button class="row" data-go="#/summary/${s.id}"><span class="grow"><div class="name">${fmtDate(s.date)}</div>
+      return `<button class="row" data-go="#/summary/${s.id}"><span class="grow"><div class="name">${sessLabel(s)}</div>
         <div class="sub">${presentCount(s)} מתוך ${s.total || players.length} ילדים${pl ? ` · ${esc(pl.title)} · ${stageMinutes(pl)} דק׳` : ""}</div>${n ? `<div class="sub" style="margin-top:2px">${n}</div>` : ""}</span></button>`; }).join("");
     body = `${newSession}${sessions.length ? `<div class="card">${rows}</div>` : `<div class="card empty"><h3>עוד לא היו אימונים</h3><p>לחצו על "אימון חדש" בתחילת האימון הבא.</p></div>`}`;
   } else if (tab === "stars") body = starsView(g, players);
@@ -211,7 +215,7 @@ function viewSession(sid) {
       <button class="mode ai" data-act="plan-ai"><b>עוזר AI</b><span>מערך לפי הבקשה שלכם, בשיחה חופשית</span></button></div>`;
   const planActions = pl ? `<div class="two" style="margin:14px 0">${pl.mode === "random" ? `<button class="btn ghost" data-act="plan-redo">הגרלה מחדש</button>` : pl.mode === "ai" ? `<button class="btn ghost" data-act="plan-ai-redo">בקשת שינוי מה-AI</button>` : `<span></span>`}
       <button class="btn ghost" data-act="plan-clear">בחירת תוכנית אחרת</button></div>` : "";
-  page(hero({ title: fmtDate(s.date), sub: g?.name, back: `#/g/${s.groupId}/sessions`, compact: true }),
+  page(hero({ title: sessLabel(s), sub: g?.name, back: `#/g/${s.groupId}/sessions`, compact: true }),
     `<div class="card session-head">
       <div class="counter"><b id="cnt">${presentCount(s)}</b><span>מתוך ${players.length} ילדים הגיעו</span></div>
       <div class="bar"><i id="bar" style="width:${players.length ? (presentCount(s) / players.length) * 100 : 0}%"></i></div>
@@ -264,7 +268,7 @@ function viewSummary(sid) {
   const g = store.get("groups", s.groupId), players = playersOf(s.groupId);
   const here = players.filter((p) => s.attendance?.[p.id]), away = players.filter((p) => !s.attendance?.[p.id]);
   const chip = (p) => `<span class="pchip">${avatar(p, groupColor(g))}<b>${esc(p.name)}</b></span>`;
-  page(hero({ title: fmtDate(s.date), sub: g?.name, back: `#/g/${s.groupId}/sessions`, compact: true }),
+  page(hero({ title: sessLabel(s), sub: g?.name, back: `#/g/${s.groupId}/sessions`, compact: true }),
     `<div class="kpis"><div class="kpi"><b>${here.length}</b><span>הגיעו</span></div><div class="kpi"><b>${away.length}</b><span>חסרו</span></div>
       <div class="kpi"><b>${players.length ? Math.round((here.length / players.length) * 100) : 0}%</b><span>נוכחות</span></div></div>
     <section class="card statcard"><h3>מי הגיע</h3><div class="pchips">${here.map(chip).join("") || '<span class="sub">אף אחד לא סומן</span>'}</div></section>
@@ -501,7 +505,10 @@ const actions = {
     store.save("drills", { stage: st, name: d.name, minutes: d.minutes, focus: d.focus || "", min: 0, desc: d.desc || "", grades: d.grades || [], fromAi: true }).then((r) => { d.id = r.id; delete d.ai; s.plan = planOf(s); commitSession(s); rerenderSession(s.id); toast("התרגיל נשמר בספרייה"); }).catch(() => toast("השמירה נכשלה")); },
   "session-new": async () => {
     const gid = curGid(), today = todayStr(), ex = sessionsOf(gid).find((s) => s.date === today);
-    if (ex) return go("#/s/" + ex.id);
+    if (ex) return openSheet(`<h2>כבר יש אימון להיום</h2><p class="sub" style="margin-top:0">אפשר להמשיך אותו או לפתוח אימון נוסף לאותו יום.</p>
+      <div class="sheet-actions"><button class="btn ball block" id="sn2">אימון נוסף היום</button><button class="btn ghost block" id="sn1">המשך האימון הקיים</button><button class="btn ghost block" data-close>ביטול</button></div>`,
+      () => { $("#sn1").addEventListener("click", () => { closeSheet(); go("#/s/" + ex.id); });
+        $("#sn2").addEventListener("click", async () => { closeSheet(); const n = sessionsOf(gid).filter((x) => x.date === today).length + 1; const s2 = await store.save("sessions", { groupId: gid, date: today, seq: n, attendance: {}, notes: "", present: 0, total: playersOf(gid).length }); go("#/s/" + s2.id); }); });
     const s = await store.save("sessions", { groupId: gid, date: today, attendance: {}, notes: "", present: 0, total: playersOf(gid).length });
     go("#/s/" + s.id);
   },
