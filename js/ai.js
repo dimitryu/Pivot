@@ -88,3 +88,31 @@ function parseJson(text) {
   if (!best) return null;
   try { return JSON.parse(body.slice(0, best.end) + best.closers); } catch { return null; }
 }
+
+// מחליף תרגיל בודד בתרגיל חדש שה-AI מחפש באינטרנט או ממציא
+export async function aiNewDrill({ stage, current, others = [], groupName, grades = [], present, request, web = true }) {
+  const key = aiKey(); if (!key) throw new Error("חסר מפתח API");
+  const st = STAGES.find((s) => s.k === stage)?.label || stage;
+  const system = `אתה עוזר למאמן כדור יד לילדים בגילאי 6–8. החלף תרגיל אחד במערך אימון בתרגיל חדש בעברית פשוטה, מבוסס משחק, בטוח, שבו כל הילדים פעילים. חפש רעיונות באינטרנט (כלי החיפוש) ונסח מחדש בקצרה, בלי להעתיק טקסט. החזר JSON בלבד בסוף התשובה: {"name":"..","minutes":10,"desc":"משפט או שניים","focus":"pass|dribble|shoot|defense|team|move","grades":[1,2],"why":"עד 6 מילים"}. grades = מספרי כיתות מתאימות (0=גן, 1=א׳ ... 6=ו׳).`;
+  const user = `שלב: ${st}\nקבוצה: ${groupName || ""}${grades.length ? `, ${gradesLabel(grades)}` : ""}\nמספר ילדים: ${present}\nהתרגיל להחלפה: ${current?.name || ""} (${current?.minutes || 10} דק׳)\nשאר התרגילים במערך (אל תחזור עליהם): ${others.join(", ") || "-"}\nבקשת המאמן: ${request || "תרגיל אחר, באותו שלב ובערך באותו משך"}`;
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), web ? 90000 : 45000);
+  let res;
+  try {
+    res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: ctrl.signal,
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+      body: JSON.stringify({ model: aiModel(), max_tokens: 1500, system, messages: [{ role: "user", content: user }], ...(web ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2 }] } : {}) }) });
+  } catch (e) { throw new Error(e.name === "AbortError" ? "הבקשה ארכה יותר מדי, נסו שוב" : "אין חיבור לשרת ה-AI. בדקו אינטרנט"); }
+  finally { clearTimeout(timer); }
+  if (res.status === 401) throw new Error("המפתח לא תקין. בדקו בהגדרות");
+  if (res.status === 429) throw new Error("יותר מדי בקשות או שנגמרה המכסה. נסו עוד רגע");
+  if (!res.ok) {
+    const msg = await res.text().catch(() => "");
+    if (web && res.status === 400 && /web.?search/i.test(msg)) return aiNewDrill({ stage, current, others, groupName, grades, present, request, web: false });
+    throw new Error("שגיאה משרת ה-AI (" + res.status + ")");
+  }
+  const data = await res.json(), blocks = data.content || [], lastTool = blocks.map((c) => c.type).lastIndexOf("web_search_tool_result");
+  const out = parseJson(blocks.slice(lastTool + 1).map((c) => (c.type === "text" ? c.text || "" : "")).join(""));
+  if (!out?.name) throw new Error("ה-AI החזיר תשובה לא קריאה. נסו שוב");
+  return { id: "ai-" + Math.random().toString(36).slice(2, 8), name: String(out.name), minutes: +out.minutes || +current?.minutes || 10, desc: String(out.desc || ""), focus: FOCUS[out.focus] ? out.focus : "",
+    grades: (Array.isArray(out.grades) ? out.grades : []).map(Number).filter((n) => GRADES.some((g) => g[0] === n)), why: String(out.why || ""), ai: true, searched: blocks.filter((c) => c.type === "server_tool_use").length };
+}

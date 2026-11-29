@@ -2,7 +2,7 @@ import { store } from "./store.js";
 import { SEED_DRILLS, seedGrades } from "./seed.js";
 import { randomPlan, planFromSaved, swapDrill, snapOf, stageMinutes, stageList, emptyStages } from "./planner.js";
 import { renderStats, PAY_STATUS } from "./stats.js";
-import { aiBuildPlan, aiKey, setAiKey, aiModel, setAiModel, MODELS } from "./ai.js";
+import { aiBuildPlan, aiNewDrill, aiKey, setAiKey, aiModel, setAiModel, MODELS } from "./ai.js";
 import {
   $, esc, COLORS, ICON, STAGES, STAGE, FOCUS, DAY_SHORT, courtSVG, jersey, avatar, todayStr, fmtDate, fmtShort, monthLabel,
   lastMonths, daysLabel, scheduleOf, birthdaysInWeek, firstName, waLink, debounce, toast, dateInput, openSheet, closeSheet, resizeImage,
@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.4.0";
+const VERSION = "3.4.1";
 
 /* ---------- נתונים נגזרים ---------- */
 // כמה אימונים באותו יום: האימון השני והלאה מסומנים במספר
@@ -198,7 +198,7 @@ function planBlock(s, editable) {
     stageList(pl).map((st) => `<section class="stage" style="--sc:${st.color}"><header><h3>${st.label}</h3>${editable ? `<button class="icon-btn" data-act="add-drill" data-stage="${st.k}" aria-label="הוספת תרגיל">${ICON.plus}</button>` : ""}</header>
       ${st.drills.length ? st.drills.map((d, i) => `<div class="sdrill"><div class="grow"><div class="t">${esc(d.name)} <span class="chip">${d.minutes} דק׳</span>${d.focus ? ` <span class="chip">${FOCUS[d.focus] || ""}</span>` : ""}${d.grades?.length ? ` <span class="chip">${gradesLabel(d.grades)}</span>` : ""}</div>
         ${d.desc ? `<div class="d">${esc(d.desc)}</div>` : ""}${d.why ? `<div class="why">${esc(d.why)}</div>` : ""}${editable && d.ai ? `<button class="btn small ghost" style="margin-top:6px" data-act="drill-save-ai" data-id="${d.id}" data-stage="${st.k}">שמירה לספרייה</button>` : ""}</div>
-        ${editable ? `<button class="icon-btn" data-act="swap" data-stage="${st.k}" data-i="${i}" aria-label="החלפה">${ICON.swap}</button><button class="icon-btn" data-act="rm-drill" data-stage="${st.k}" data-i="${i}" aria-label="הסרה">${ICON.x}</button>` : ""}</div>`).join("") : `<div class="sub" style="padding:4px 0">אין תרגיל בשלב הזה</div>`}</section>`).join("");
+        ${editable ? `<button class="icon-btn" data-act="swap-ai" data-stage="${st.k}" data-i="${i}" aria-label="החלפה עם AI">${ICON.spark}</button><button class="icon-btn" data-act="swap" data-stage="${st.k}" data-i="${i}" aria-label="החלפה">${ICON.swap}</button><button class="icon-btn" data-act="rm-drill" data-stage="${st.k}" data-i="${i}" aria-label="הסרה">${ICON.x}</button>` : ""}</div>`).join("") : `<div class="sub" style="padding:4px 0">אין תרגיל בשלב הזה</div>`}</section>`).join("");
 }
 
 function viewSession(sid) {
@@ -534,6 +534,23 @@ const actions = {
   "plan-random": () => { const s = curSession(); setPlan(randomPlan(drillsAll(), store.get("groups", s.groupId)?.grades || [])); },
   "plan-redo": () => actions["plan-random"](),
   "plan-clear": () => { const s = curSession(); s.plan = null; s.planId = ""; commitSession(s); rerenderSession(s.id); },
+  "swap-ai": (el) => {
+    const s = curSession(), pl = planOf(s), g = store.get("groups", s.groupId), st = el.dataset.stage, i = +el.dataset.i, cur = pl.stages[st][i];
+    if (!cur) return;
+    openSheet(`<h2>החלפת תרגיל עם AI</h2><form id="sw"><p class="sub" style="margin-top:0">מחליף את "${esc(cur.name)}" בתרגיל חדש שה-AI מחפש באינטרנט.</p>
+      <div class="field"><label for="swr">בקשה מיוחדת (לא חובה)</label><input id="swr" placeholder="למשל: משחק עם כדור אחד לשניים, בלי שערים"></div>
+      <p class="sub" style="color:var(--ink-soft)">נשלחים רק שמות תרגילים, הכיתות ומספר הילדים.</p>
+      <div class="sheet-actions sticky"><button class="btn ball block" type="submit" id="swo">חיפוש תרגיל חדש</button><button class="btn ghost block" type="button" data-close>ביטול</button></div></form>`,
+    () => $("#sw").addEventListener("submit", async (e) => { e.preventDefault();
+      if (!aiKey()) { closeSheet(); return toast("צריך מפתח API: בהגדרות או דרך 'עוזר AI'"); }
+      const btn = $("#swo"); btn.disabled = true; btn.textContent = "מחפש תרגיל...";
+      try {
+        const others = Object.values(pl.stages).flat().filter((x) => x !== cur).map((x) => x.name);
+        const d = await aiNewDrill({ stage: st, current: cur, others, groupName: g?.name, grades: g?.grades || [], present: presentCount(s) || playersOf(s.groupId).length, request: $("#swr").value.trim() });
+        const { searched, ...clean } = d; pl.stages[st][i] = clean; s.plan = pl; commitSession(s); closeSheet(); rerenderSession(s.id);
+        toast(searched ? "התרגיל הוחלף (נמצא באינטרנט)" : "התרגיל הוחלף");
+      } catch (er) { btn.disabled = false; btn.textContent = "חיפוש תרגיל חדש"; toast(er.message || "הבקשה נכשלה"); } }));
+  },
   swap: (el) => { const s = curSession(), pl = planOf(s); s.plan = pl;
     if (!swapDrill(pl, el.dataset.stage, +el.dataset.i, drillsAll(), store.get("groups", s.groupId)?.grades || [])) return toast("אין עוד תרגילים בשלב הזה"); commitSession(s); rerenderSession(s.id); },
   "rm-drill": (el) => { const s = curSession(); s.plan = planOf(s); s.plan.stages[el.dataset.stage].splice(+el.dataset.i, 1); commitSession(s); rerenderSession(s.id); },
