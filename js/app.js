@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.4.1";
+const VERSION = "3.4.2";
 
 /* ---------- נתונים נגזרים ---------- */
 // כמה אימונים באותו יום: האימון השני והלאה מסומנים במספר
@@ -237,6 +237,16 @@ function refreshCounter(s) {
 }
 
 /* ---------- עוזר AI ---------- */
+// התקדמות בזמן שה-AI עובד: פס נע, הודעת שלב וזמן שחלף
+function aiProgress(afterEl, steps) {
+  const box = document.createElement("div"); box.className = "aiprog"; box.setAttribute("role", "status");
+  box.innerHTML = `<div class="bar"><i></i></div><div class="txt"><span id="aipt"></span><b id="aipe"></b></div>`;
+  afterEl.parentElement.insertBefore(box, afterEl); const t0 = Date.now();
+  const tick = () => { const sec = Math.floor((Date.now() - t0) / 1000); box.querySelector("#aipt").textContent = steps[Math.min(steps.length - 1, Math.floor(sec / 7))]; box.querySelector("#aipe").textContent = sec + " שנ׳"; };
+  tick(); const iv = setInterval(tick, 500);
+  return () => { clearInterval(iv); box.remove(); };
+}
+const AI_STEPS = ["שולח את הבקשה ל-AI...", "מחפש רעיונות באינטרנט...", "קורא ובוחר תרגילים מתאימים...", "מתאים לכיתות ולמספר הילדים...", "מסדר את המערך...", "עוד רגע, זה לוקח קצת זמן..."];
 function aiSheet(prefill = {}) {
   const s = curSession(), g = store.get("groups", s.groupId), hasKey = !!aiKey();
   openSheet(`<h2>עוזר AI לבניית מערך</h2><form id="af">
@@ -250,14 +260,14 @@ function aiSheet(prefill = {}) {
   () => $("#af").addEventListener("submit", async (e) => {
     e.preventDefault();
     if ($("#ak")) { if (!$("#ak").value.trim()) return toast("נא להזין מפתח API"); setAiKey($("#ak").value); }
-    const btn = $("#ago"); btn.disabled = true; btn.textContent = "בונה מערך...";
+    const btn = $("#ago"); btn.disabled = true; btn.textContent = "בונה מערך..."; const stop = aiProgress(btn, AI_STEPS);
     try {
       const request = $("#ar").value.trim(), minutes = +$("#am").value, source = $("#asrc").value;
       const recent = sessionsOf(s.groupId).filter((x) => x.id !== s.id && x.plan).slice(0, 5)
         .map((x) => `${x.date}: ${Object.values(x.plan.stages || {}).flat().map((d) => d.name).join(", ")}`);
       const plan = await aiBuildPlan({ drills: drillsAll(), groupName: g?.name, ages: g?.ages, grades: g?.grades || [], present: presentCount(s) || playersOf(s.groupId).length, minutes, request, recent, source });
-      closeSheet(); setPlan(plan); toast(plan.fresh ? `המערך מוכן: ${plan.fresh} תרגילים חדשים${plan.searched ? `, ${plan.searched} חיפושים באינטרנט` : ""}` : source === "lib" ? "המערך מוכן" : "המערך מוכן, אבל כל התרגילים מהספרייה" + (plan.web ? "" : " (החיפוש באינטרנט לא זמין בחשבון)"));
-    } catch (er) { btn.disabled = false; btn.textContent = "בניית המערך"; toast(er.message || "הבקשה נכשלה"); }
+      stop(); closeSheet(); setPlan(plan); toast(plan.fresh ? `המערך מוכן: ${plan.fresh} תרגילים חדשים${plan.searched ? `, ${plan.searched} חיפושים באינטרנט` : ""}` : source === "lib" ? "המערך מוכן" : "המערך מוכן, אבל כל התרגילים מהספרייה" + (plan.web ? "" : " (החיפוש באינטרנט לא זמין בחשבון)"));
+    } catch (er) { stop(); btn.disabled = false; btn.textContent = "בניית המערך"; toast(er.message || "הבקשה נכשלה"); }
   }));
 }
 
@@ -543,13 +553,13 @@ const actions = {
       <div class="sheet-actions sticky"><button class="btn ball block" type="submit" id="swo">חיפוש תרגיל חדש</button><button class="btn ghost block" type="button" data-close>ביטול</button></div></form>`,
     () => $("#sw").addEventListener("submit", async (e) => { e.preventDefault();
       if (!aiKey()) { closeSheet(); return toast("צריך מפתח API: בהגדרות או דרך 'עוזר AI'"); }
-      const btn = $("#swo"); btn.disabled = true; btn.textContent = "מחפש תרגיל...";
+      const btn = $("#swo"); btn.disabled = true; btn.textContent = "מחפש תרגיל..."; const stop = aiProgress(btn, ["שולח את הבקשה ל-AI...", "מחפש תרגיל באינטרנט...", "מתאים לכיתות ולשלב...", "עוד רגע..."]);
       try {
         const others = Object.values(pl.stages).flat().filter((x) => x !== cur).map((x) => x.name);
         const d = await aiNewDrill({ stage: st, current: cur, others, groupName: g?.name, grades: g?.grades || [], present: presentCount(s) || playersOf(s.groupId).length, request: $("#swr").value.trim() });
-        const { searched, ...clean } = d; pl.stages[st][i] = clean; s.plan = pl; commitSession(s); closeSheet(); rerenderSession(s.id);
+        const { searched, ...clean } = d; pl.stages[st][i] = clean; s.plan = pl; stop(); commitSession(s); closeSheet(); rerenderSession(s.id);
         toast(searched ? "התרגיל הוחלף (נמצא באינטרנט)" : "התרגיל הוחלף");
-      } catch (er) { btn.disabled = false; btn.textContent = "חיפוש תרגיל חדש"; toast(er.message || "הבקשה נכשלה"); } }));
+      } catch (er) { stop(); btn.disabled = false; btn.textContent = "חיפוש תרגיל חדש"; toast(er.message || "הבקשה נכשלה"); } }));
   },
   swap: (el) => { const s = curSession(), pl = planOf(s); s.plan = pl;
     if (!swapDrill(pl, el.dataset.stage, +el.dataset.i, drillsAll(), store.get("groups", s.groupId)?.grades || [])) return toast("אין עוד תרגילים בשלב הזה"); commitSession(s); rerenderSession(s.id); },

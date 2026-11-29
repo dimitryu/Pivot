@@ -406,3 +406,11 @@ main > .field:first-child { margin-top: 38px; }
 .dwrap { padding: 8px 12px; min-height: 42px; border-radius: 10px; } .dtxt { padding: 0; margin: 0; line-height: 22px; font-size: 15px; }
 
 .paynav .btn:disabled { opacity: .3; cursor: default; }
+
+/* התקדמות AI */
+.aiprog { margin: 0 0 12px; padding: 12px 14px; background: var(--card, #fff); border-radius: 14px; border: 1px solid rgba(0,0,0,.08); }
+.aiprog .bar { height: 8px; border-radius: 99px; background: rgba(0,0,0,.08); overflow: hidden; position: relative; }
+.aiprog .bar i { position: absolute; inset-block: 0; width: 40%; border-radius: 99px; background: linear-gradient(90deg, #1e6bd6, #f28c1b); animation: aiMove 1.3s ease-in-out infinite alternate; }
+.aiprog .txt { display: flex; justify-content: space-between; margin-top: 8px; font-size: 14px; color: var(--ink-soft, #555); }
+@keyframes aiMove { from { inset-inline-start: 0; } to { inset-inline-start: 60%; } }
+@media (prefers-reduced-motion: reduce) { .aiprog .bar i { animation-duration: 3s; } }
