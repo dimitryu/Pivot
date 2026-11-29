@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.3.3";
+const VERSION = "3.3.4";
 
 /* ---------- נתונים נגזרים ---------- */
 const groupColor = (g) => g?.color || COLORS[0];
@@ -273,7 +273,8 @@ function viewSummary(sid) {
       <button class="btn small ghost" data-act="note-edit">${s.notes ? "עריכת הערה" : "הוספת הערה"}</button></section>
     ${planOf(s) ? planBlock(s, false) : `<div class="note">לא נבחרה תוכנית לאימון הזה.</div>`}
     <div class="two" style="margin-top:20px"><button class="btn ghost" data-act="summary-share">${ICON.share} הודעה להורים</button><button class="btn ghost" data-act="plan-print" ${planOf(s) ? "" : "disabled"}>${ICON.print} הדפסה</button></div>
-    <button class="btn ball block" data-go="#/s/${s.id}" style="margin-top:12px">עריכת האימון</button>`, "groups");
+    <button class="btn ball block" data-go="#/s/${s.id}" style="margin-top:12px">עריכת האימון</button>
+    <button class="btn danger block" data-act="session-del" style="margin-top:12px">מחיקת האימון</button>`, "groups");
 }
 
 /* ---------- תוכניות וספריית תרגילים ---------- */
