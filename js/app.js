@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.3.2";
+const VERSION = "3.3.3";
 
 /* ---------- נתונים נגזרים ---------- */
 const groupColor = (g) => g?.color || COLORS[0];
@@ -239,6 +239,7 @@ function aiSheet(prefill = {}) {
     ${hasKey ? "" : `<div class="note" style="margin-bottom:14px">צריך מפתח Anthropic API פעם אחת. הוא נשמר רק במכשיר הזה. מומלץ ליצור מפתח ייעודי עם תקרת הוצאה ב-console.anthropic.com.</div>
     <div class="field"><label for="ak">מפתח API</label><input id="ak" type="password" autocomplete="off" placeholder="sk-ant-..."></div>`}
     <div class="field"><label for="ar">מה חשוב לכם באימון הזה?</label><textarea id="ar" placeholder="למשל: לעבוד על מסירות, הרבה ילדים חדשים, חם באולם">${esc(prefill.request)}</textarea></div>
+    <div class="field"><label for="asrc">מקור התרגילים</label><select id="asrc"><option value="mix" selected>משולב: ספרייה + רעיונות חדשים מהאינטרנט</option><option value="new">חדשים בלבד: ה-AI ממציא ומחפש</option><option value="lib">מהספרייה בלבד</option></select></div>
     <div class="field"><label for="am">משך האימון</label><select id="am">${[30, 45, 60, 75, 90].map((m) => `<option value="${m}" ${m === (prefill.minutes || 45) ? "selected" : ""}>${m} דקות</option>`).join("")}</select></div>
     <p class="sub" style="color:var(--ink-soft);margin-top:0">נשלחים רק שמות תרגילים, הכיתות, מספר הילדים וסיכום האימונים האחרונים. שמות ילדים והערות לא נשלחים. ה-AI יכול לחפש רעיונות חדשים באינטרנט.</p>
     <div class="sheet-actions sticky"><button class="btn ball block" type="submit" id="ago">בניית המערך</button><button class="btn ghost block" type="button" data-close>ביטול</button></div></form>`,
@@ -247,11 +248,11 @@ function aiSheet(prefill = {}) {
     if ($("#ak")) { if (!$("#ak").value.trim()) return toast("נא להזין מפתח API"); setAiKey($("#ak").value); }
     const btn = $("#ago"); btn.disabled = true; btn.textContent = "בונה מערך...";
     try {
-      const request = $("#ar").value.trim(), minutes = +$("#am").value;
+      const request = $("#ar").value.trim(), minutes = +$("#am").value, source = $("#asrc").value;
       const recent = sessionsOf(s.groupId).filter((x) => x.id !== s.id && x.plan).slice(0, 5)
         .map((x) => `${x.date}: ${Object.values(x.plan.stages || {}).flat().map((d) => d.name).join(", ")}`);
-      const plan = await aiBuildPlan({ drills: drillsAll(), groupName: g?.name, ages: g?.ages, grades: g?.grades || [], present: presentCount(s) || playersOf(s.groupId).length, minutes, request, recent });
-      closeSheet(); setPlan(plan); toast("המערך מוכן");
+      const plan = await aiBuildPlan({ drills: drillsAll(), groupName: g?.name, ages: g?.ages, grades: g?.grades || [], present: presentCount(s) || playersOf(s.groupId).length, minutes, request, recent, source });
+      closeSheet(); setPlan(plan); toast(plan.fresh ? `המערך מוכן: ${plan.fresh} תרגילים חדשים${plan.searched ? `, ${plan.searched} חיפושים באינטרנט` : ""}` : source === "lib" ? "המערך מוכן" : "המערך מוכן, אבל כל התרגילים מהספרייה" + (plan.web ? "" : " (החיפוש באינטרנט לא זמין בחשבון)"));
     } catch (er) { btn.disabled = false; btn.textContent = "בניית המערך"; toast(er.message || "הבקשה נכשלה"); }
   }));
 }

@@ -13,14 +13,14 @@ export const setAiModel = (m) => localStorage.setItem(MODEL, m);
 const SYSTEM = `אתה עוזר למאמן כדור יד לילדים בגילאי 6–8. אתה בונה מערך אימון בעברית פשוטה, מבוסס משחק, בטוח ומשעשע, שבו כל הילדים פעילים ואף אחד לא מחכה בתור זמן רב.
 המערך בנוי מארבעה שלבים: warmup (חימום), minigame (משחקון קטן), basics (יסודות המשחק), finale (משחק סיום).
 התאם את התרגילים לכיתות של הקבוצה: לכיתות נמוכות (גן–א׳) משחקים פשוטים וקצרים, לכיתות גבוהות יותר אפשר כללים ותיאום מורכבים יותר.
-העדף תרגילים מהספרייה שקיבלת (לפי id). כשהמאמן מבקש רעיונות חדשים או שאין התאמה, מותר לחפש באינטרנט (כלי החיפוש) ולהוסיף תרגיל חדש או מותאם, עם שם בעברית, דקות, הסבר קצר, תחום וכיתות מתאימות. אל תעתיק טקסט מאתרים, נסח מחדש בקצרה.
+המאמן יקבע בבקשה את מקור התרגילים: "ספרייה בלבד" (רק id מהספרייה), "משולב" (לפחות חצי מהתרגילים חדשים), או "חדשים בלבד" (כל התרגילים חדשים, בלי id). בתרגילים חדשים חפש באינטרנט (כלי החיפוש) רעיונות ותרגילים לילדים בגיל הזה, והוסף תרגיל חדש או מותאם, עם שם בעברית, דקות, הסבר קצר, תחום וכיתות מתאימות. אל תעתיק טקסט מאתרים, נסח מחדש בקצרה.
 בסוף התשובה החזר JSON בלבד (אחרי החיפוש, בלי טקסט אחריו), בפורמט:
 {"title":"שם קצר למערך","summary":"שתי שורות למאמן: מה הרעיון של האימון","stages":{"warmup":[{"id":"..","why":"סיבה קצרה"}],"minigame":[],"basics":[],"finale":[]},"tips":["טיפ קצר למאמן","..."]}
 תרגיל חדש נראה כך: {"name":"..","minutes":10,"desc":"..","focus":"pass|dribble|shoot|defense|team|move","grades":[1,2,3],"why":".."}
 grades = מספרי כיתות מתאימות (0=גן, 1=א׳ ... 6=ו׳)
 כללים: היה תמציתי מאוד: "why" עד 6 מילים, "desc" של תרגיל חדש עד משפט אחד, "summary" עד שני משפטים; כל ארבעת השלבים חייבים להופיע; סך הדקות קרוב ליעד; לא יותר משלושה תרגילים בשלב; עד שלושה טיפים.`;
 
-export async function aiBuildPlan({ drills, groupName, ages, grades = [], present, minutes, request, recent, web = true }) {
+export async function aiBuildPlan({ drills, groupName, ages, grades = [], present, minutes, request, recent, source = "mix", web = true }) {
   const key = aiKey();
   if (!key) throw new Error("חסר מפתח API");
   const fit = drills.filter((d) => fitsGrades(d.grades, grades));
@@ -28,11 +28,12 @@ export async function aiBuildPlan({ drills, groupName, ages, grades = [], presen
   const user = `קבוצה: ${groupName || ""}${ages ? `, גילאים ${ages}` : ""}${grades.length ? `, ${gradesLabel(grades)}` : ""}
 מספר ילדים באימון: ${present}
 משך האימון: ${minutes} דקות
+מקור התרגילים: ${source === "lib" ? "ספרייה בלבד" : source === "new" ? "חדשים בלבד (חפש באינטרנט והמצא, אל תשתמש ב-id)" : "משולב (לפחות חצי חדשים, חפש באינטרנט)"}
 בקשת המאמן: ${request || "אין בקשה מיוחדת"}
 אימונים אחרונים של הקבוצה (מהחדש לישן):
 ${recent.length ? recent.join("\n") : "אין עדיין"}
 
-ספריית התרגילים (id | שלב | שם | זמן | תחום):
+ספריית התרגילים (id | שלב | שם | זמן | תחום)${source === "new" ? " - לידיעה בלבד, כדי לא לחזור עליהם" : ""}:
 ${lib}`;
 
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), web ? 120000 : 60000);
@@ -49,24 +50,26 @@ ${lib}`;
   if (res.status === 429) throw new Error("יותר מדי בקשות או שנגמרה המכסה. נסו עוד רגע");
   if (!res.ok) {
     const msg = await res.text().catch(() => "");
-    if (web && res.status === 400 && /web.?search/i.test(msg)) return aiBuildPlan({ drills, groupName, ages, grades, present, minutes, request, recent, web: false });
+    if (web && res.status === 400 && /web.?search/i.test(msg)) return aiBuildPlan({ drills, groupName, ages, grades, present, minutes, request, recent, source, web: false });
     throw new Error("שגיאה משרת ה-AI (" + res.status + ")");
   }
   const data = await res.json();
   // אחרי חיפוש באינטרנט התשובה מפוצלת לכמה בלוקי טקסט: לוקחים רק את אלה שאחרי החיפוש האחרון
   const blocks = data.content || [], lastTool = blocks.map((c) => c.type).lastIndexOf("web_search_tool_result");
+  const searched = blocks.filter((c) => c.type === "server_tool_use").length;
   const text = blocks.slice(lastTool + 1).map((c) => (c.type === "text" ? c.text || "" : "")).join("");
   const out = parseJson(text);
   if (!out) { console.warn("AI raw response:", data.stop_reason, text); throw new Error(`ה-AI החזיר תשובה לא קריאה (${data.stop_reason || "?"}). נסו שוב`); }
 
   const stages = emptyStages();
   for (const s of STAGES) for (const it of (out.stages?.[s.k] || []).slice(0, 3)) {
-    const lib1 = it.id && drills.find((d) => d.id === it.id);
+    const lib1 = source !== "new" && it.id && drills.find((d) => d.id === it.id);
     if (lib1) stages[s.k].push(snapOf(lib1, it.why || ""));
     else if (it.name) stages[s.k].push({ id: "ai-" + Math.random().toString(36).slice(2, 8), name: String(it.name), minutes: +it.minutes || 10, desc: String(it.desc || ""), focus: FOCUS[it.focus] ? it.focus : "", grades: (Array.isArray(it.grades) ? it.grades : []).map(Number).filter((n) => GRADES.some((g) => g[0] === n)), why: String(it.why || ""), ai: true });
   }
   if (!Object.values(stages).flat().length) throw new Error("ה-AI לא החזיר תרגילים. נסו שוב");
-  return { mode: "ai", title: String(out.title || "מערך AI"), summary: String(out.summary || ""), tips: (out.tips || []).slice(0, 3).map(String), stages, request, minutes };
+  const fresh = Object.values(stages).flat().filter((d) => d.ai).length;
+  return { searched, fresh, web, mode: "ai", title: String(out.title || "מערך AI"), summary: String(out.summary || ""), tips: (out.tips || []).slice(0, 3).map(String), stages, request, minutes };
 }
 
 // מנסה לקרוא JSON גם כשהתשובה עטופה בטקסט או נקטעה באמצע: חותך לנקודה האחרונה שאפשר לסגור ממנה
