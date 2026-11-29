@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.3.1";
+const VERSION = "3.3.2";
 
 /* ---------- נתונים נגזרים ---------- */
 const groupColor = (g) => g?.color || COLORS[0];
@@ -452,10 +452,10 @@ function migrateStartDate() {
 }
 /* חד פעמי: תיוג כיתות לתרגילי הספרייה המובנים לפי רמת קושי */
 function migrateGrades() {
-  const key = "pivot.mig.grades20261129." + (store.workspace.base || store.user.uid), ds = store.all("drills");
+  const key = "pivot.mig.grades20261129b." + (store.workspace.base || store.user.uid), ds = store.all("drills");
   if (localStorage.getItem(key) || !ds.length) return;
   localStorage.setItem(key, "1");
-  ds.filter((d) => d.id.startsWith("seed-") && d.grades === undefined).forEach((d) => store.save("drills", { ...d, grades: seedGrades(d.id) }));
+  ds.filter((d) => d.id.startsWith("seed-") && (d.grades === undefined || d.seed)).forEach((d) => store.save("drills", { ...d, grades: seedGrades(d.id) }));
 }
 function route() {
   if (!ready) return;
