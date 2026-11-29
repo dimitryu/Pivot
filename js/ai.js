@@ -54,12 +54,13 @@ ${lib}`;
     throw new Error("שגיאה משרת ה-AI (" + res.status + ")");
   }
   const data = await res.json();
-  // אחרי חיפוש באינטרנט התשובה מפוצלת לכמה בלוקי טקסט: לוקחים רק את אלה שאחרי החיפוש האחרון
-  const blocks = data.content || [], lastTool = blocks.map((c) => c.type).lastIndexOf("web_search_tool_result");
-  const searched = blocks.filter((c) => c.type === "server_tool_use").length;
-  const text = blocks.slice(lastTool + 1).map((c) => (c.type === "text" ? c.text || "" : "")).join("");
-  const out = parseJson(text);
-  if (!out) { console.warn("AI raw response:", data.stop_reason, text); throw new Error(`ה-AI החזיר תשובה לא קריאה (${data.stop_reason || "?"}). נסו שוב`); }
+  const blocks = data.content || [], searched = blocks.filter((c) => c.type === "server_tool_use").length;
+  const out = textOut(blocks, (o) => o.stages);
+  if (!out) {
+    console.warn("AI raw response:", data.stop_reason, JSON.stringify(blocks).slice(0, 1500));
+    if (web) return aiBuildPlan({ drills, groupName, ages, grades, present, minutes, request, recent, source, web: false });
+    throw new Error(`ה-AI החזיר תשובה לא קריאה (${data.stop_reason || "?"}). נסו שוב`);
+  }
 
   const stages = emptyStages();
   for (const s of STAGES) for (const it of (out.stages?.[s.k] || []).slice(0, 3)) {
@@ -72,6 +73,12 @@ ${lib}`;
   return { searched, fresh, web, mode: "ai", title: String(out.title || "מערך AI"), summary: String(out.summary || ""), tips: (out.tips || []).slice(0, 3).map(String), stages, request, minutes };
 }
 
+// אחרי חיפוש התשובה מפוצלת לכמה בלוקים: מנסים קודם את הטקסט שאחרי החיפוש האחרון ואז את כל הטקסט
+function textOut(blocks, ok) {
+  const t = (arr) => arr.map((c) => (c.type === "text" ? c.text || "" : "")).join("\n"), last = blocks.map((c) => c.type).lastIndexOf("web_search_tool_result");
+  for (const txt of [t(blocks.slice(last + 1)), t(blocks)]) { const o = parseJson(txt); if (o && ok(o)) return o; }
+  return null;
+}
 // מנסה לקרוא JSON גם כשהתשובה עטופה בטקסט או נקטעה באמצע: חותך לנקודה האחרונה שאפשר לסגור ממנה
 function parseJson(text) {
   const start = text.indexOf("{"); if (start < 0) return null;
@@ -93,14 +100,14 @@ function parseJson(text) {
 export async function aiNewDrill({ stage, current, others = [], groupName, grades = [], present, request, web = true }) {
   const key = aiKey(); if (!key) throw new Error("חסר מפתח API");
   const st = STAGES.find((s) => s.k === stage)?.label || stage;
-  const system = `אתה עוזר למאמן כדור יד לילדים בגילאי 6–8. החלף תרגיל אחד במערך אימון בתרגיל חדש בעברית פשוטה, מבוסס משחק, בטוח, שבו כל הילדים פעילים. חפש רעיונות באינטרנט (כלי החיפוש) ונסח מחדש בקצרה, בלי להעתיק טקסט. החזר JSON בלבד בסוף התשובה: {"name":"..","minutes":10,"desc":"משפט או שניים","focus":"pass|dribble|shoot|defense|team|move","grades":[1,2],"why":"עד 6 מילים"}. grades = מספרי כיתות מתאימות (0=גן, 1=א׳ ... 6=ו׳).`;
+  const system = `אתה עוזר למאמן כדור יד לילדים בגילאי 6–8. החלף תרגיל אחד במערך אימון בתרגיל חדש בעברית פשוטה, מבוסס משחק, בטוח, שבו כל הילדים פעילים. חפש רעיונות באינטרנט (כלי החיפוש) ונסח מחדש בקצרה, בלי להעתיק טקסט. אחרי החיפוש החזר בסוף התשובה אובייקט JSON אחד בלבד, בלי טקסט אחריו: {"name":"..","minutes":10,"desc":"משפט או שניים","focus":"pass|dribble|shoot|defense|team|move","grades":[1,2],"why":"עד 6 מילים"}. grades = מספרי כיתות מתאימות (0=גן, 1=א׳ ... 6=ו׳).`;
   const user = `שלב: ${st}\nקבוצה: ${groupName || ""}${grades.length ? `, ${gradesLabel(grades)}` : ""}\nמספר ילדים: ${present}\nהתרגיל להחלפה: ${current?.name || ""} (${current?.minutes || 10} דק׳)\nשאר התרגילים במערך (אל תחזור עליהם): ${others.join(", ") || "-"}\nבקשת המאמן: ${request || "תרגיל אחר, באותו שלב ובערך באותו משך"}`;
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), web ? 90000 : 45000);
   let res;
   try {
     res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: ctrl.signal,
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-      body: JSON.stringify({ model: aiModel(), max_tokens: 1500, system, messages: [{ role: "user", content: user }], ...(web ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2 }] } : {}) }) });
+      body: JSON.stringify({ model: aiModel(), max_tokens: 3000, system, messages: [{ role: "user", content: user }], ...(web ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2 }] } : {}) }) });
   } catch (e) { throw new Error(e.name === "AbortError" ? "הבקשה ארכה יותר מדי, נסו שוב" : "אין חיבור לשרת ה-AI. בדקו אינטרנט"); }
   finally { clearTimeout(timer); }
   if (res.status === 401) throw new Error("המפתח לא תקין. בדקו בהגדרות");
@@ -110,9 +117,13 @@ export async function aiNewDrill({ stage, current, others = [], groupName, grade
     if (web && res.status === 400 && /web.?search/i.test(msg)) return aiNewDrill({ stage, current, others, groupName, grades, present, request, web: false });
     throw new Error("שגיאה משרת ה-AI (" + res.status + ")");
   }
-  const data = await res.json(), blocks = data.content || [], lastTool = blocks.map((c) => c.type).lastIndexOf("web_search_tool_result");
-  const out = parseJson(blocks.slice(lastTool + 1).map((c) => (c.type === "text" ? c.text || "" : "")).join(""));
-  if (!out?.name) throw new Error("ה-AI החזיר תשובה לא קריאה. נסו שוב");
+  const data = await res.json(), blocks = data.content || [];
+  const out = textOut(blocks, (o) => o.name);
+  if (!out) {
+    console.warn("AI raw drill response:", data.stop_reason, JSON.stringify(blocks).slice(0, 1500));
+    if (web) return aiNewDrill({ stage, current, others, groupName, grades, present, request, web: false });
+    throw new Error("ה-AI החזיר תשובה לא קריאה. נסו שוב");
+  }
   return { id: "ai-" + Math.random().toString(36).slice(2, 8), name: String(out.name), minutes: +out.minutes || +current?.minutes || 10, desc: String(out.desc || ""), focus: FOCUS[out.focus] ? out.focus : "",
     grades: (Array.isArray(out.grades) ? out.grades : []).map(Number).filter((n) => GRADES.some((g) => g[0] === n)), why: String(out.why || ""), ai: true, searched: blocks.filter((c) => c.type === "server_tool_use").length };
 }
