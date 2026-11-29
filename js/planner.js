@@ -1,11 +1,11 @@
 // בניית תוכנית לאימון: מהתוכניות שלי, הגרלה או הצעה חכמה.
 // "חכמה" כאן היא אלגוריתם מקומי ושקוף (לא מודל שפה): הוא מעדיף תרגילים שלא תורגלו לאחרונה
 // ותחומים (מסירות, זריקה...) שתורגלו פחות באימונים האחרונים של הקבוצה, ומתחשב במספר הילדים.
-import { STAGES, FOCUS } from "./lib.js";
+import { STAGES, FOCUS, fitsGrades } from "./lib.js";
 
 const COUNT = { warmup: 1, minigame: 1, basics: 2, finale: 1 };
 export const emptyStages = () => Object.fromEntries(STAGES.map((s) => [s.k, []]));
-const snap = (d, why = "") => ({ id: d.id, name: d.name, minutes: +d.minutes || 0, desc: d.desc || "", focus: d.focus || "", why });
+const snap = (d, why = "") => ({ id: d.id, name: d.name, minutes: +d.minutes || 0, desc: d.desc || "", focus: d.focus || "", grades: d.grades || [], why });
 export const snapOf = snap;
 
 export function stageMinutes(plan) {
@@ -15,9 +15,12 @@ export const stageList = (plan) => STAGES.map((s) => ({ ...s, drills: plan?.stag
 
 function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-export function randomPlan(drills) {
+export function randomPlan(drills, grades = []) {
   const stages = emptyStages();
-  for (const s of STAGES) stages[s.k] = shuffle(drills.filter((d) => d.stage === s.k)).slice(0, COUNT[s.k]).map((d) => snap(d));
+  for (const s of STAGES) {
+    const all = drills.filter((d) => d.stage === s.k), fit = all.filter((d) => fitsGrades(d.grades, grades));
+    stages[s.k] = shuffle(fit.length ? fit : all).slice(0, COUNT[s.k]).map((d) => snap(d));
+  }
   return { mode: "random", title: "הגרלה", stages };
 }
 
@@ -59,9 +62,10 @@ export function smartPlan(drills, pastSessions, playerCount) {
 }
 
 // החלפת תרגיל אחד בשלב: מגרילים תרגיל אחר מאותו שלב שעוד לא נמצא באימון
-export function swapDrill(plan, stageKey, index, drills) {
+export function swapDrill(plan, stageKey, index, drills, grades = []) {
   const inPlan = new Set(Object.values(plan.stages).flat().map((d) => d.id));
-  const options = drills.filter((d) => d.stage === stageKey && !inPlan.has(d.id));
+  const base = drills.filter((d) => d.stage === stageKey && !inPlan.has(d.id)), fit = base.filter((d) => fitsGrades(d.grades, grades));
+  const options = fit.length ? fit : base;
   if (!options.length) return false;
   plan.stages[stageKey][index] = snap(options[Math.floor(Math.random() * options.length)]);
   return true;

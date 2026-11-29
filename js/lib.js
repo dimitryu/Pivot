@@ -174,3 +174,16 @@ export function buildIcs(events) {
   lines.push("END:VCALENDAR"); return lines.join("\r\n");
 }
 export const icsStamp = (d, time = "17:00") => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${time.replace(":", "")}00`;
+
+// כיתות: 0 = גן, 1–6 = א׳–ו׳. תרגיל/קבוצה בלי כיתות = מתאים לכולם
+export const GRADES = [[0, "גן"], [1, "א׳"], [2, "ב׳"], [3, "ג׳"], [4, "ד׳"], [5, "ה׳"], [6, "ו׳"]];
+export const gradesLabel = (arr) => {
+  const a = [...new Set((arr || []).map(Number))].sort((x, y) => x - y), name = (n) => GRADES.find((g) => g[0] === n)?.[1] || n;
+  if (!a.length) return "";
+  const out = []; let i = 0;
+  while (i < a.length) { let j = i; while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++; out.push(j > i ? `${name(a[i])}–${name(a[j])}` : name(a[i])); i = j + 1; }
+  return "כיתות " + out.join(", ");
+};
+export const fitsGrades = (drillGrades, groupGrades) => !drillGrades?.length || !groupGrades?.length || drillGrades.some((x) => groupGrades.includes(x));
+export const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const weekStartStr = (ref = new Date()) => isoOf(weekRange(ref)[0]);

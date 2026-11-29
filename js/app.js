@@ -6,7 +6,7 @@ import { aiBuildPlan, aiKey, setAiKey, aiModel, setAiModel, MODELS } from "./ai.
 import {
   $, esc, COLORS, ICON, STAGES, STAGE, FOCUS, DAY_SHORT, courtSVG, jersey, avatar, todayStr, fmtDate, fmtShort, monthLabel,
   lastMonths, daysLabel, scheduleOf, birthdaysInWeek, firstName, waLink, debounce, toast, dateInput, openSheet, closeSheet, resizeImage,
-  BADGES, MATCH_KINDS, ageOf, avgOf, weekdayOf, dmy, enhanceDates
+  BADGES, MATCH_KINDS, ageOf, avgOf, weekdayOf, dmy, enhanceDates, GRADES, gradesLabel, fitsGrades, weekStartStr, weekRange
 } from "./lib.js";
 import {
   runTimer, quickTimerSheet, stepsOf, assessmentsOf, assessSheet, badgeSheet, badgeDot, teamsSheet, shareSheet, sessionMessage, starMessage,
@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.2.6";
+const VERSION = "3.3.0";
 
 /* ---------- נתונים נגזרים ---------- */
 const groupColor = (g) => g?.color || COLORS[0];
@@ -22,7 +22,7 @@ const playersOf = (gid) => store.all("players").filter((p) => p.groupId === gid)
 const sessionsOf = (gid) => store.all("sessions").filter((s) => s.groupId === gid).sort((a, b) => b.date.localeCompare(a.date));
 const presentCount = (s) => Object.values(s.attendance || {}).filter(Boolean).length;
 const drillsAll = () => store.all("drills");
-const starsOf = (pid) => store.all("awards").filter((a) => a.playerId === pid).length;
+const starsOf = (pid) => store.all("awards").filter((a) => a.month && a.playerId === pid).length;
 function rate(pid, gid) {
   const ss = sessionsOf(gid); if (!ss.length) return null;
   return Math.round((ss.filter((s) => s.attendance?.[pid]).length / ss.length) * 100);
@@ -115,12 +115,12 @@ function viewGroup(gid, tab = "players") {
     body = `${newSession}${sessions.length ? `<div class="card">${rows}</div>` : `<div class="card empty"><h3>עוד לא היו אימונים</h3><p>לחצו על "אימון חדש" בתחילת האימון הבא.</p></div>`}`;
   } else if (tab === "stars") body = starsView(g, players);
   else body = renderStats(gid, statsPeriod, statsRange, payMonth);
-  page(hero({ title: g.name, sub: [g.ages, daysLabel(g), g.place].filter(Boolean).join(" · "), back: "#/", compact: true, tabs }), body, "groups");
+  page(hero({ title: g.name, sub: [g.ages, gradesLabel(g.grades), daysLabel(g), g.place].filter(Boolean).join(" · "), back: "#/", compact: true, tabs }), body, "groups");
 }
 
 /* ---------- מצטייני החודש ---------- */
 function starsView(g, players) {
-  const awards = store.all("awards").filter((a) => a.groupId === g.id).sort((a, b) => b.month.localeCompare(a.month));
+  const awards = store.all("awards").filter((a) => a.groupId === g.id && a.month).sort((a, b) => b.month.localeCompare(a.month));
   const cur = awards.find((a) => a.month === starMonth), curP = cur && players.find((p) => p.id === cur.playerId);
   const months = lastMonths(12);
   const picker = `<div class="field" style="margin-bottom:12px"><label for="sm">חודש</label><select id="sm" data-act-change="star-month">${months.map((m) => `<option value="${m}" ${m === starMonth ? "selected" : ""}>${monthLabel(m)}</option>`).join("")}</select></div>`;
@@ -130,7 +130,37 @@ function starsView(g, players) {
     : `<div class="card empty"><h3>עוד לא נבחר מצטיין ל${monthLabel(starMonth)}</h3><button class="btn ball" data-act="star-pick" ${players.length ? "" : "disabled"}>בחירת מצטיין החודש</button></div>`;
   const hist = awards.map((a) => { const p = players.find((x) => x.id === a.playerId);
     return p ? `<div class="row" style="cursor:default">${avatar(p, groupColor(g))}<span class="grow"><div class="name">${esc(p.name)}</div><div class="sub">${monthLabel(a.month)}${a.note ? " · " + esc(a.note) : ""}</div></span>${ICON.star}</div>` : ""; }).join("");
-  return `${picker}${hero2}<div class="section-title"><h2>היסטוריה</h2></div>${hist ? `<div class="card">${hist}</div>` : `<div class="card empty"><p>המצטיינים יופיעו כאן לפי חודשים.</p></div>`}`;
+  return `${weekView(g, players)}<div class="section-title"><h2>מצטיין החודש</h2></div>${picker}${hero2}<div class="section-title"><h2>היסטוריה</h2></div>${hist ? `<div class="card">${hist}</div>` : `<div class="card empty"><p>המצטיינים יופיעו כאן לפי חודשים.</p></div>`}`;
+}
+/* ---------- פרס השבוע (כמה ילדים אפשר) ---------- */
+let starWeek = weekStartStr();
+const weekId = (gid, w = starWeek) => `${gid}_W${w}`;
+const weekText = (w) => { const [a, b] = weekRange(new Date(w + "T12:00:00")); return `${dmy(a)} – ${dmy(b)}`; };
+const shiftWeek = (w, n) => { const d = new Date(w + "T12:00:00"); d.setDate(d.getDate() + 7 * n); return weekStartStr(d); };
+function weekView(g, players) {
+  const wa = store.get("awards", weekId(g.id)), got = (wa?.playerIds || []).map((id) => players.find((p) => p.id === id)).filter(Boolean);
+  const isNow = starWeek >= weekStartStr();
+  const nav = `<div class="paynav"><button class="btn small ghost" data-act="week-nav" data-d="-1" aria-label="שבוע קודם">${ICON.chev}</button><b>${starWeek === weekStartStr() ? "השבוע" : "שבוע"} · ${weekText(starWeek)}</b><button class="btn small ghost" data-act="week-nav" data-d="1" ${isNow ? "disabled" : ""} aria-label="שבוע הבא">${ICON.chev}</button></div>`;
+  const body = got.length
+    ? `<div class="pchips">${got.map((p) => `<span class="pchip">${avatar(p, groupColor(g))}<b>${esc(p.name)}</b></span>`).join("")}</div>${wa.note ? `<p class="sub" style="margin:8px 0 0">${esc(wa.note)}</p>` : ""}
+       <div class="two" style="margin-top:12px"><button class="btn ghost" data-act="week-share">${ICON.share} הודעה להורים</button><button class="btn ghost" data-act="week-pick">שינוי המקבלים</button></div>`
+    : `<p class="sub" style="margin:0 0 12px">עוד לא נבחרו מקבלי פרס לשבוע הזה.</p><button class="btn ball block" data-act="week-pick" ${players.length ? "" : "disabled"}>בחירת מקבלי פרס השבוע</button>`;
+  const hist = store.all("awards").filter((a) => a.groupId === g.id && a.week && a.week !== starWeek).sort((a, b) => b.week.localeCompare(a.week)).slice(0, 6)
+    .map((a) => `<div class="sub" style="margin-top:6px">${weekText(a.week)}: ${esc((a.playerIds || []).map((id) => players.find((p) => p.id === id)?.name).filter(Boolean).join(", ") || "-")}</div>`).join("");
+  return `<div class="section-title"><h2>פרס השבוע</h2></div><section class="card statcard">${nav}${body}${hist}</section>`;
+}
+function weekForm(gid) {
+  const g = store.get("groups", gid), players = playersOf(gid), cur = store.get("awards", weekId(gid)), sel = new Set(cur?.playerIds || []);
+  openSheet(`<h2>פרס השבוע · ${weekText(starWeek)}</h2><form id="wf"><p class="sub" style="margin-top:0">אפשר לבחור כמה ילדים.</p>
+    <div class="pickgrid">${players.map((p) => `<label class="pick"><input type="checkbox" name="w" value="${p.id}" ${sel.has(p.id) ? "checked" : ""}><span>${avatar(p, groupColor(g))}<b>${esc(p.name)}</b></span></label>`).join("")}</div>
+    <div class="field" style="margin-top:14px"><label for="wn">למה? (לא חובה)</label><input id="wn" value="${esc(cur?.note)}" placeholder="למשל: שיתוף פעולה והתמדה"></div>
+    <div class="sheet-actions sticky"><button class="btn ball block" type="submit">שמירה</button>${cur ? `<button class="btn danger block" type="button" id="wd">הסרת הבחירה</button>` : ""}<button class="btn ghost block" type="button" data-close>ביטול</button></div></form>`,
+  () => {
+    $("#wf").addEventListener("submit", async (e) => { e.preventDefault();
+      const ids = [...document.querySelectorAll("#wf input:checked")].map((i) => i.value); if (!ids.length) return toast("נא לבחור לפחות ילד אחד");
+      try { await store.save("awards", { id: weekId(gid), groupId: gid, week: starWeek, playerIds: ids, note: $("#wn").value.trim() }); closeSheet(); toast("נשמר"); } catch (er) { toast("השמירה נכשלה"); } });
+    $("#wd")?.addEventListener("click", async () => { await store.remove("awards", weekId(gid)); closeSheet(); });
+  });
 }
 function starForm(gid) {
   const g = store.get("groups", gid), players = playersOf(gid), cur = store.get("awards", `${gid}_${starMonth}`);
@@ -162,8 +192,8 @@ function planBlock(s, editable) {
   const extra = pl.summary || pl.tips?.length ? `<div class="aibox"><b>עוזר AI</b>${pl.summary ? `<p>${esc(pl.summary)}</p>` : ""}${pl.tips?.length ? `<ul>${pl.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</div>` : "";
   return `<div class="section-title"><h2>${esc(pl.title)}</h2><span class="chip">${minutes} דק׳</span></div>${extra}` +
     stageList(pl).map((st) => `<section class="stage" style="--sc:${st.color}"><header><h3>${st.label}</h3>${editable ? `<button class="icon-btn" data-act="add-drill" data-stage="${st.k}" aria-label="הוספת תרגיל">${ICON.plus}</button>` : ""}</header>
-      ${st.drills.length ? st.drills.map((d, i) => `<div class="sdrill"><div class="grow"><div class="t">${esc(d.name)} <span class="chip">${d.minutes} דק׳</span>${d.focus ? ` <span class="chip">${FOCUS[d.focus] || ""}</span>` : ""}</div>
-        ${d.desc ? `<div class="d">${esc(d.desc)}</div>` : ""}${d.why ? `<div class="why">${esc(d.why)}</div>` : ""}</div>
+      ${st.drills.length ? st.drills.map((d, i) => `<div class="sdrill"><div class="grow"><div class="t">${esc(d.name)} <span class="chip">${d.minutes} דק׳</span>${d.focus ? ` <span class="chip">${FOCUS[d.focus] || ""}</span>` : ""}${d.grades?.length ? ` <span class="chip">${gradesLabel(d.grades)}</span>` : ""}</div>
+        ${d.desc ? `<div class="d">${esc(d.desc)}</div>` : ""}${d.why ? `<div class="why">${esc(d.why)}</div>` : ""}${editable && d.ai ? `<button class="btn small ghost" style="margin-top:6px" data-act="drill-save-ai" data-id="${d.id}" data-stage="${st.k}">שמירה לספרייה</button>` : ""}</div>
         ${editable ? `<button class="icon-btn" data-act="swap" data-stage="${st.k}" data-i="${i}" aria-label="החלפה">${ICON.swap}</button><button class="icon-btn" data-act="rm-drill" data-stage="${st.k}" data-i="${i}" aria-label="הסרה">${ICON.x}</button>` : ""}</div>`).join("") : `<div class="sub" style="padding:4px 0">אין תרגיל בשלב הזה</div>`}</section>`).join("");
 }
 
@@ -210,7 +240,7 @@ function aiSheet(prefill = {}) {
     <div class="field"><label for="ak">מפתח API</label><input id="ak" type="password" autocomplete="off" placeholder="sk-ant-..."></div>`}
     <div class="field"><label for="ar">מה חשוב לכם באימון הזה?</label><textarea id="ar" placeholder="למשל: לעבוד על מסירות, הרבה ילדים חדשים, חם באולם">${esc(prefill.request)}</textarea></div>
     <div class="field"><label for="am">משך האימון</label><select id="am">${[30, 45, 60, 75, 90].map((m) => `<option value="${m}" ${m === (prefill.minutes || 45) ? "selected" : ""}>${m} דקות</option>`).join("")}</select></div>
-    <p class="sub" style="color:var(--ink-soft);margin-top:0">נשלחים רק שמות תרגילים, מספר הילדים וסיכום האימונים האחרונים. שמות ילדים והערות לא נשלחים.</p>
+    <p class="sub" style="color:var(--ink-soft);margin-top:0">נשלחים רק שמות תרגילים, הכיתות, מספר הילדים וסיכום האימונים האחרונים. שמות ילדים והערות לא נשלחים. ה-AI יכול לחפש רעיונות חדשים באינטרנט.</p>
     <div class="sheet-actions sticky"><button class="btn ball block" type="submit" id="ago">בניית המערך</button><button class="btn ghost block" type="button" data-close>ביטול</button></div></form>`,
   () => $("#af").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -220,7 +250,7 @@ function aiSheet(prefill = {}) {
       const request = $("#ar").value.trim(), minutes = +$("#am").value;
       const recent = sessionsOf(s.groupId).filter((x) => x.id !== s.id && x.plan).slice(0, 5)
         .map((x) => `${x.date}: ${Object.values(x.plan.stages || {}).flat().map((d) => d.name).join(", ")}`);
-      const plan = await aiBuildPlan({ drills: drillsAll(), groupName: g?.name, ages: g?.ages, present: presentCount(s) || playersOf(s.groupId).length, minutes, request, recent });
+      const plan = await aiBuildPlan({ drills: drillsAll(), groupName: g?.name, ages: g?.ages, grades: g?.grades || [], present: presentCount(s) || playersOf(s.groupId).length, minutes, request, recent });
       closeSheet(); setPlan(plan); toast("המערך מוכן");
     } catch (er) { btn.disabled = false; btn.textContent = "בניית המערך"; toast(er.message || "הבקשה נכשלה"); }
   }));
@@ -263,7 +293,7 @@ function viewLibrary() {
   const drills = drillsAll(), open = openStages();
   const sec = STAGES.map((st) => { const list = drills.filter((d) => d.stage === st.k).sort((a, b) => a.name.localeCompare(b.name, "he")), isOpen = open.includes(st.k);
     return `<section class="stage collapsible ${isOpen ? "open" : ""}" style="--sc:${st.color}"><header><button class="fold" data-act="fold" data-stage="${st.k}" aria-expanded="${isOpen}"><span class="chev">${ICON.chev}</span><h3>${st.label} <small>(${list.length})</small></h3></button><button class="btn small" data-act="drill-new" data-stage="${st.k}">${ICON.plus} תרגיל</button></header>
-      <div class="card fold-body" style="box-shadow:none;background:#fff" ${isOpen ? "" : "hidden"}>${list.map((d) => `<button class="row" data-act="drill-edit" data-id="${d.id}"><span class="grow"><div class="name">${esc(d.name)}</div><div class="sub">${d.minutes} דק׳${d.focus ? " · " + FOCUS[d.focus] : ""}</div></span></button>`).join("") || '<div class="empty">אין תרגילים בשלב הזה</div>'}</div></section>`; }).join("");
+      <div class="card fold-body" style="box-shadow:none;background:#fff" ${isOpen ? "" : "hidden"}>${list.map((d) => `<button class="row" data-act="drill-edit" data-id="${d.id}"><span class="grow"><div class="name">${esc(d.name)}</div><div class="sub">${d.minutes} דק׳${d.focus ? " · " + FOCUS[d.focus] : ""}${d.grades?.length ? " · " + gradesLabel(d.grades) : ""}</div></span></button>`).join("") || '<div class="empty">אין תרגילים בשלב הזה</div>'}</div></section>`; }).join("");
   page(hero({ title: "ספריית תרגילים", sub: `${drills.length} תרגילים בארבעה שלבים`, tabs: plansTabs("library") }), sec, "plans");
 }
 function drillForm(d = {}, stage = "basics") {
@@ -273,11 +303,12 @@ function drillForm(d = {}, stage = "basics") {
     <div class="field"><label for="dn">שם התרגיל</label><input id="dn" required value="${esc(d.name)}"></div>
     <div class="two"><div class="field"><label for="df2">תחום</label><select id="df2"><option value="">ללא</option>${Object.entries(FOCUS).map(([k, v]) => `<option value="${k}" ${d.focus === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
     <div class="field"><label for="dp">מינימום ילדים</label><input id="dp" type="number" inputmode="numeric" min="0" value="${esc(d.min || 0)}"></div></div>
+    <div class="field"><label>כיתות מתאימות (בלי בחירה = כל הכיתות)</label><div class="days" id="dgr">${GRADES.map(([n, l]) => `<label class="dayp"><input class="vh" type="checkbox" name="dg" value="${n}" ${(d.grades || []).includes(n) ? "checked" : ""}><span>${l}</span></label>`).join("")}</div></div>
     <div class="field"><label for="dd">הסבר</label><textarea id="dd" placeholder="איך משחקים? מה המטרה?">${esc(d.desc)}</textarea></div>
     <div class="sheet-actions sticky"><button class="btn ball block" type="submit">שמירה</button>${d.id ? `<button class="btn danger block" type="button" id="dx">מחיקת התרגיל</button>` : ""}<button class="btn ghost block" type="button" data-close>ביטול</button></div></form>`,
   () => {
     $("#df").addEventListener("submit", async (e) => { e.preventDefault();
-      try { await store.save("drills", { ...d, stage: $("#ds").value, name: $("#dn").value.trim(), minutes: +$("#dm").value || 10, focus: $("#df2").value, min: +$("#dp").value || 0, desc: $("#dd").value.trim() }); closeSheet(); } catch { toast("השמירה נכשלה"); } });
+      try { await store.save("drills", { ...d, stage: $("#ds").value, name: $("#dn").value.trim(), minutes: +$("#dm").value || 10, focus: $("#df2").value, min: +$("#dp").value || 0, desc: $("#dd").value.trim(), grades: [...document.querySelectorAll("#dgr input:checked")].map((i) => +i.value) }); closeSheet(); } catch { toast("השמירה נכשלה"); } });
     $("#dx")?.addEventListener("click", async () => { if (confirm("למחוק את התרגיל מהספרייה? אימונים שכבר נשמרו לא ישתנו.")) { await store.remove("drills", d.id); closeSheet(); } });
   });
 }
@@ -299,7 +330,7 @@ function pickDrills(stage, selected, onDone, { single = false, exclude = [] } = 
   const list = drillsAll().filter((d) => d.stage === stage && !exclude.includes(d.id)).sort((a, b) => a.name.localeCompare(b.name, "he"));
   openSheet(`<h2>${STAGE[stage].label}: ${single ? "בחירת תרגיל" : "בחירת תרגילים"}</h2><form id="pk">
     <div class="picklist">${list.map((d) => `<label class="pickrow"><input type="${single ? "radio" : "checkbox"}" name="d" value="${d.id}" ${selected.includes(d.id) ? "checked" : ""}>
-      <span><b>${esc(d.name)}</b><small>${d.minutes} דק׳${d.focus ? " · " + FOCUS[d.focus] : ""}</small></span></label>`).join("") || '<p class="sub">אין תרגילים בשלב הזה. אפשר להוסיף בספרייה.</p>'}</div>
+      <span><b>${esc(d.name)}</b><small>${d.minutes} דק׳${d.focus ? " · " + FOCUS[d.focus] : ""}${d.grades?.length ? " · " + gradesLabel(d.grades) : ""}</small></span></label>`).join("") || '<p class="sub">אין תרגילים בשלב הזה. אפשר להוסיף בספרייה.</p>'}</div>
     <div class="sheet-actions sticky"><button class="btn ball block" type="submit">אישור</button><button class="btn ghost block" type="button" data-close>ביטול</button></div></form>`,
   () => $("#pk").addEventListener("submit", (e) => { e.preventDefault(); onDone([...document.querySelectorAll("#pk input:checked")].map((i) => i.value)); closeSheet(); }));
 }
@@ -336,6 +367,7 @@ function groupForm(g = {}) {
   openSheet(`<h2>${g.id ? "פרטי הקבוצה" : "קבוצה חדשה"}</h2><form id="gf">
       <div class="field"><label for="gn">שם הקבוצה</label><input id="gn" required value="${esc(g.name)}" placeholder="למשל: כיתות א׳–ב׳"></div>
       <div class="field"><label for="ga">גילאים</label><input id="ga" value="${esc(g.ages)}" placeholder="6–8"></div>
+      <div class="field"><label>כיתות בקבוצה</label><div class="days" id="ggr">${GRADES.map(([n, l]) => `<label class="dayp"><input class="vh" type="checkbox" name="gg" value="${n}" ${(g.grades || []).includes(n) ? "checked" : ""}><span>${l}</span></label>`).join("")}</div></div>
       <div class="field"><label>ימי פעילות</label><div class="days">${DAY_SHORT.map((n, i) => `<label class="dayp"><input class="vh" type="checkbox" name="d" value="${i}" ${days.has(i) ? "checked" : ""}><span>${n}</span></label>`).join("")}</div></div>
       <div id="times"></div>
       <div class="field"><label for="gp">מקום</label><input id="gp" value="${esc(g.place)}" placeholder="אולם ספורט"></div>
@@ -356,7 +388,7 @@ function groupForm(g = {}) {
         paintTimes();
         const schedule = [...root.querySelectorAll('input[name="d"]:checked')].map((i) => ({ day: +i.value, time: times[i.value] || "" })).sort((a, b) => a.day - b.day);
         const { days, time, ...clean } = g;
-        const o = { ...clean, schedule, name: $("#gn").value.trim(), ages: $("#ga").value.trim(), place: $("#gp").value.trim(),
+        const o = { ...clean, schedule, name: $("#gn").value.trim(), ages: $("#ga").value.trim(), grades: [...document.querySelectorAll("#ggr input:checked")].map((i) => +i.value), place: $("#gp").value.trim(),
           color: root.querySelector('input[name="c"]:checked').value, createdAt: g.createdAt || Date.now() };
         const saved = await store.save("groups", o); closeSheet(); toast("הקבוצה נשמרה"); if (!g.id) go("#/g/" + saved.id);
       } catch (er) { toast("השמירה נכשלה: " + (er.message || er)); }
@@ -451,6 +483,12 @@ const actions = {
   "player-edit": (el) => { const p = store.get("players", el.dataset.id); playerForm(p?.groupId || curGid(), p); },
   period: (el) => { statsPeriod = el.dataset.p; route(); },
   "star-pick": () => starForm(curGid()),
+  "week-pick": () => weekForm(curGid()),
+  "week-nav": (el) => { starWeek = shiftWeek(starWeek, +el.dataset.d); if (starWeek > weekStartStr()) starWeek = weekStartStr(); route(); },
+  "week-share": () => { const g = store.get("groups", curGid()), a = store.get("awards", weekId(g.id)), names = (a?.playerIds || []).map((id) => store.get("players", id)?.name).filter(Boolean);
+    if (names.length) shareSheet("הודעה על פרס השבוע", `🏅 פרס השבוע – ${g.name}\nהשבוע (${weekText(starWeek)}) הפרס מגיע ל${names.length > 1 ? "ילדים" : "ילד"}: ${names.join(", ")}${a.note ? `\n${a.note}` : ""}\nכל הכבוד! 👏`); },
+  "drill-save-ai": (el) => { const s = curSession(), d = Object.values(planOf(s).stages).flat().find((x) => x.id === el.dataset.id), st = el.dataset.stage; if (!d) return;
+    store.save("drills", { stage: st, name: d.name, minutes: d.minutes, focus: d.focus || "", min: 0, desc: d.desc || "", grades: d.grades || [], fromAi: true }).then((r) => { d.id = r.id; delete d.ai; s.plan = planOf(s); commitSession(s); rerenderSession(s.id); toast("התרגיל נשמר בספרייה"); }).catch(() => toast("השמירה נכשלה")); },
   "session-new": async () => {
     const gid = curGid(), today = todayStr(), ex = sessionsOf(gid).find((s) => s.date === today);
     if (ex) return go("#/s/" + ex.id);
@@ -476,11 +514,11 @@ const actions = {
     openSheet(`<h2>בחירת תוכנית</h2><div class="card">${plans.map((p) => `<button class="row" data-act="plan-use" data-id="${p.id}"><span class="grow"><div class="name">${esc(p.title)}</div></span></button>`).join("")}</div>`);
   },
   "plan-use": (el) => { closeSheet(); setPlan(planFromSaved(store.get("plans", el.dataset.id), drillsAll())); },
-  "plan-random": () => setPlan(randomPlan(drillsAll())),
+  "plan-random": () => { const s = curSession(); setPlan(randomPlan(drillsAll(), store.get("groups", s.groupId)?.grades || [])); },
   "plan-redo": () => actions["plan-random"](),
   "plan-clear": () => { const s = curSession(); s.plan = null; s.planId = ""; commitSession(s); rerenderSession(s.id); },
   swap: (el) => { const s = curSession(), pl = planOf(s); s.plan = pl;
-    if (!swapDrill(pl, el.dataset.stage, +el.dataset.i, drillsAll())) return toast("אין עוד תרגילים בשלב הזה"); commitSession(s); rerenderSession(s.id); },
+    if (!swapDrill(pl, el.dataset.stage, +el.dataset.i, drillsAll(), store.get("groups", s.groupId)?.grades || [])) return toast("אין עוד תרגילים בשלב הזה"); commitSession(s); rerenderSession(s.id); },
   "rm-drill": (el) => { const s = curSession(); s.plan = planOf(s); s.plan.stages[el.dataset.stage].splice(+el.dataset.i, 1); commitSession(s); rerenderSession(s.id); },
   "add-drill": (el) => { const s = curSession(); s.plan = planOf(s); const st = el.dataset.stage;
     pickDrills(st, [], ([id]) => { if (!id) return; s.plan.stages[st].push(snapOf(store.get("drills", id))); commitSession(s); rerenderSession(s.id); }, { single: true, exclude: s.plan.stages[st].map((d) => d.id) }); },
@@ -587,6 +625,15 @@ function remindersCard(groups) {
       if (p.birth && p.birth.slice(5) === today.slice(5)) items.push(`יום הולדת היום: ${p.name} (${g.name})`);
       else if (p.birth && p.birth.slice(5) === tmrStr.slice(5)) items.push(`מחר יום הולדת: ${p.name} (${g.name})`);
     }
+  }
+  const wk = weekStartStr();
+  for (const g of groups) {
+    const pls = playersOf(g.id);
+    for (const { p, date, age } of birthdaysInWeek(pls)) {
+      const md = `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      if (md !== today.slice(5) && md !== tmrStr.slice(5)) items.push(`יום הולדת ${age} ל${p.name} (${g.name}) ביום ${DAY_SHORT[date.getDay()]} ${dmy(date).slice(0, 5)}`);
+    }
+    if (pls.length && !store.get("awards", `${g.id}_W${wk}`)) items.push(`<a href="#/g/${g.id}/stars">עוד לא נבחרו מקבלי פרס שבועי: ${esc(g.name)}</a>`);
   }
   const weekEnd = new Date(now.getTime() + 7 * 864e5).toISOString().slice(0, 10);
   for (const m of store.all("matches").filter((x) => x.date >= today && x.date <= weekEnd && !matchResult(x)).sort((a, b) => a.date.localeCompare(b.date))) {

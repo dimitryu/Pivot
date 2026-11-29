@@ -97,7 +97,7 @@ export function renderStats(gid, period, custom = {}, payMonth = todayStr().slic
   const planned = all.length - modes.none;
 
   // מצטיינים
-  const awards = store.all("awards").filter((a) => a.groupId === gid && (!from || a.month >= from.slice(0, 7)) && (!to || a.month <= to.slice(0, 7)));
+  const awards = store.all("awards").filter((a) => a.groupId === gid && a.month && (!from || a.month >= from.slice(0, 7)) && (!to || a.month <= to.slice(0, 7)));
   const starCount = {};
   awards.forEach((a) => (starCount[a.playerId] = (starCount[a.playerId] || 0) + 1));
   const stars = Object.entries(starCount).sort((a, b) => b[1] - a[1]).map(([id, n]) => [players.find((p) => p.id === id)?.name, n]).filter(([nm]) => nm);
