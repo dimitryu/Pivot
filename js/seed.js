@@ -1,6 +1,11 @@
 // ספריית תרגילים לילדים בגילאי 6–8. מזהים קבועים (seed-...) כדי שטעינה כפולה לא תיצור כפילויות.
 // focus: pass מסירות, dribble כדרור, shoot זריקה, defense הגנה, team משחק קבוצתי, move תנועה ותיאום. min = מינימום ילדים.
-const d = (id, stage, name, minutes, focus, desc, min = 0) => ({ id: "seed-" + id, stage, name, minutes, focus, desc, min, seed: true });
+// רמת קושי -> כיתות: A פשוט (גן–ג׳), B בינוני (א׳–ד׳), C מורכב יותר (ב׳–ו׳)
+const LV = { A: [0, 1, 2, 3], B: [1, 2, 3, 4], C: [2, 3, 4, 5, 6] };
+export const SEED_LEVEL = { w1: "A", w2: "A", w3: "B", w4: "A", w5: "B", w6: "A", w7: "A", w8: "A", m1: "B", m2: "A", m3: "B", m4: "C", m5: "C", m6: "B", m7: "B", m8: "A",
+  b1: "A", b2: "C", b3: "B", b4: "A", b5: "C", b6: "C", b7: "C", b8: "B", f1: "C", f2: "C", f3: "B", f4: "A", f5: "B", f6: "B", f7: "B", f8: "A" };
+export const seedGrades = (id) => LV[SEED_LEVEL[id.replace("seed-", "")]] || [];
+const d = (id, stage, name, minutes, focus, desc, min = 0) => ({ id: "seed-" + id, stage, name, minutes, focus, desc, min, seed: true, grades: LV[SEED_LEVEL[id]] });
 
 export const SEED_DRILLS = [
   // חימום

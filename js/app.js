@@ -1,5 +1,5 @@
 import { store } from "./store.js";
-import { SEED_DRILLS } from "./seed.js";
+import { SEED_DRILLS, seedGrades } from "./seed.js";
 import { randomPlan, planFromSaved, swapDrill, snapOf, stageMinutes, stageList, emptyStages } from "./planner.js";
 import { renderStats, PAY_STATUS } from "./stats.js";
 import { aiBuildPlan, aiKey, setAiKey, aiModel, setAiModel, MODELS } from "./ai.js";
@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.3.0";
+const VERSION = "3.3.1";
 
 /* ---------- נתונים נגזרים ---------- */
 const groupColor = (g) => g?.color || COLORS[0];
@@ -450,10 +450,18 @@ function migrateStartDate() {
   localStorage.setItem(key, "1");
   players.forEach((p) => store.save("players", { ...p, startDate: "2026-11-01" }));
 }
+/* חד פעמי: תיוג כיתות לתרגילי הספרייה המובנים לפי רמת קושי */
+function migrateGrades() {
+  const key = "pivot.mig.grades20261129." + (store.workspace.base || store.user.uid), ds = store.all("drills");
+  if (localStorage.getItem(key) || !ds.length) return;
+  localStorage.setItem(key, "1");
+  ds.filter((d) => d.id.startsWith("seed-") && d.grades === undefined).forEach((d) => store.save("drills", { ...d, grades: seedGrades(d.id) }));
+}
 function route() {
   if (!ready) return;
   if (!store.user) return viewLogin();
   migrateStartDate();
+  migrateGrades();
   const [, a, b, c] = (location.hash || "#/").split("/");
   const y = window.scrollY;
   if (a === "g" && b) viewGroup(b, ["sessions", "matches", "stars", "stats"].includes(c) ? c : "players");
