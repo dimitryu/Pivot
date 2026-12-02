@@ -430,8 +430,8 @@ main > .field:first-child { margin-top: 38px; }
 .nav { gap: 2px; }
 .nav button, .nav button[aria-current="page"] { background: transparent; color: #fff; text-shadow: 0 1px 4px rgba(8, 26, 84, .6); padding: 4px 2px; gap: 2px; }
 .nav .pill { width: 60px; height: 34px; border-radius: 17px; display: grid; place-items: center; transition: background .15s; }
-.nav button[aria-current="page"] { color: var(--floor-deep); text-shadow: none; }
-.nav button[aria-current="page"] .pill { background: #fff; }
+.nav button[aria-current="page"] { color: #fff; }
+.nav button[aria-current="page"] .pill { background: #fff; color: var(--floor-deep); text-shadow: none; }
 
 .rowx { display: flex; align-items: center; gap: 4px; padding-inline-end: 6px; }
 .rowx + .rowx { border-top: 1px solid var(--rule); }
@@ -460,7 +460,10 @@ main > .field:first-child { margin-top: 38px; }
 .mi.danger .mic { background: #fdecee; color: var(--danger); }
 
 .vtag { font: 700 14px/1 var(--font-body); background: rgba(8, 26, 84, .55); padding: 8px 12px; border-radius: 999px; direction: ltr; }
-body:has(.vtag) .ver { display: none; }
 dialog.sheet { overflow: hidden; }
 .sheet-body { overflow-x: hidden; }
 .trow input.t24, .field input.t24 { text-align: center; letter-spacing: .05em; }
+
+.ver { left: auto; right: 8px; top: max(4px, env(safe-area-inset-top)); }
+.hero { padding-top: 36px; } .hero.compact { padding-top: 30px; }
+.mh { font-size: 16px; font-family: var(--font-body); font-weight: 800; color: var(--ink-soft); margin: 16px 0 2px; }

@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.6.1";
+const VERSION = "3.6.2";
 
 /* ---------- נתונים נגזרים ---------- */
 // כמה אימונים באותו יום: האימון השני והלאה מסומנים במספר
@@ -42,11 +42,30 @@ function planOf(s) {
 let live = true;
 let pageMenu = null, curMenu = [];
 const rememberGroup = (id) => { try { if (id) localStorage.setItem("pivot.lastGroup", id); } catch {} };
-function hero({ title, sub = "", back = "", ver = false, compact = false, tabs = "", menu = null, menuTitle = "פעולות" }) {
-  pageMenu = menu ? { title: menuTitle, items: menu } : null;
+function hero({ title, sub = "", back = "", ver = false, compact = false, tabs = "", menu = null, menuTitle = "" }) {
+  pageMenu = { title, items: menu || [] };
   return `<header class="hero ${compact ? "compact" : ""}">${courtSVG()}<div class="wrap">
-    <div class="topbar">${back ? `<button class="back" data-go="${back}" aria-label="חזרה">${ICON.back}</button>` : ver ? `<span class="vtag">v${VERSION}</span>` : `<span class="brand"><i></i>פיבוט</span>`}${menu ? `<button class="act-pill" data-act="page-menu">${ICON.dots}<span>פעולות</span></button>` : ""}</div>
+    <div class="topbar">${back ? `<button class="back" data-go="${back}" aria-label="חזרה">${ICON.back}</button>` : ver ? `<span></span>` : `<span class="brand"><i></i>פיבוט</span>`}<button class="act-pill" data-act="page-menu">${ICON.dots}<span>פעולות</span></button></div>
     <h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}${tabs}</div></header>`;
+}
+function showGlobalMenu() {
+  const gid = curGid(), g = gid && store.get("groups", gid), gn = g ? ` · ${g.name}` : "";
+  const A = (name, d = {}) => () => actions[name]({ dataset: d });
+  const secs = [];
+  if (pageMenu?.items.length) secs.push([`במסך הזה: ${pageMenu.title}`, pageMenu.items]);
+  if (g) {
+    secs.push([`ילדים${gn}`, [{ i: ICON.plus, t: "ילד חדש", fn: A("player-new") }]]);
+    secs.push([`אימונים${gn}`, [{ i: ICON.timer, t: "אימון חדש", fn: A("session-new") }]]);
+    secs.push([`משחקים${gn}`, [{ i: ICON.trophy, t: "משחק חדש", fn: A("match-new") }]]);
+    secs.push([`מצטיינים${gn}`, [{ i: ICON.medal, t: "בחירת מצטייני השבוע", fn: A("week-pick") }, { i: ICON.star || ICON.medal, t: "בחירת מצטיין החודש", fn: A("star-pick") }]]);
+    secs.push([`הקבוצה${gn}`, [{ i: ICON.settings, t: "עריכת פרטי הקבוצה", fn: A("group-edit") }]]);
+  }
+  secs.push(["קבוצות", [{ i: ICON.plus, t: "קבוצה חדשה", fn: A("group-new") }, { i: ICON.groups, t: "כל הקבוצות (מסך הבית)", fn: () => go("#/") }]]);
+  secs.push(["תוכניות וספריית תרגילים", [{ i: ICON.plus, t: "תוכנית אימון חדשה", fn: A("plan-new") }, { i: ICON.plus, t: "תרגיל חדש בספרייה", fn: A("drill-new", { stage: "basics" }) }, { i: ICON.plans, t: "ספריית התרגילים", fn: () => go("#/plans/library") }]]);
+  secs.push(["גיבוי והגדרות", [{ i: ICON.settings, t: "הגדרות", fn: () => go("#/settings") }, { i: ICON.share, t: "גיבוי הנתונים לקובץ", fn: A("export") }, { i: ICON.swap, t: "שחזור נתונים מקובץ", fn: A("import") }, { i: ICON.x, t: "יציאה מהחשבון", danger: true, fn: A("signout") }]]);
+  curMenu = []; let html = "";
+  for (const [h, items] of secs) { html += `<h3 class="mh">${esc(h)}</h3>` + items.map((it) => { curMenu.push(it); return `<button class="mi ${it.danger ? "danger" : ""}" data-act="mrun" data-n="${curMenu.length - 1}"><span class="mic">${it.i || ""}</span>${esc(it.t)}</button>`; }).join(""); }
+  openSheet(`<h2>כל הפעולות</h2><div class="menu">${html}</div><button class="btn ghost block" data-close style="margin-top:14px">סגירה</button>`);
 }
 function showMenu(title, items) {
   curMenu = items;
@@ -130,7 +149,7 @@ function viewGroup(gid, tab = "players") {
     body = `${newSession}${sessions.length ? `<div class="card">${rows}</div>` : `<div class="card empty"><h3>עוד לא היו אימונים</h3><p>לחצו על "אימון חדש" בתחילת האימון הבא.</p></div>`}`;
   } else if (tab === "stars") body = starsView(g, players);
   else body = renderStats(gid, statsPeriod, statsRange, payMonth);
-  const menu = [{ i: ICON.plus, t: "הוספת ילד", fn: () => actions["player-new"]() }, { i: ICON.settings, t: "עריכת פרטי הקבוצה", fn: () => actions["group-edit"]() }];
+  const menu = [];
   page(hero({ title: g.name, sub: [g.ages, gradesLabel(g.grades), daysLabel(g), g.place].filter(Boolean).join(" · "), back: "", ver: true, compact: true, tabs, menu, menuTitle: `פעולות: ${g.name}` }), body, "groups");
 }
 
@@ -535,11 +554,18 @@ let pending;
 store.onChange(() => { if (live && ready && store.user) { cancelAnimationFrame(pending); pending = requestAnimationFrame(route); } });
 
 /* ---------- פעולות ---------- */
-const curGid = () => (location.hash.split("/")[1] === "g" ? location.hash.split("/")[2] : null);
+const curGid = () => {
+  const [, a, b] = location.hash.split("/");
+  if (a === "g") return b;
+  const id = a === "p" ? store.get("players", b)?.groupId : a === "s" || a === "summary" ? store.get("sessions", b)?.groupId : null;
+  if (id) return id;
+  try { const l = localStorage.getItem("pivot.lastGroup"); if (l && store.get("groups", l)) return l; } catch {}
+  return store.all("groups")[0]?.id || null;
+};
 const curSession = () => store.get("sessions", location.hash.split("/")[2]);
 function setPlan(plan) { const s = curSession(); s.plan = plan; s.planId = plan.planId || ""; commitSession(s); rerenderSession(s.id); }
 const actions = {
-  "page-menu": () => pageMenu && showMenu(pageMenu.title, pageMenu.items),
+  "page-menu": () => showGlobalMenu(),
   mrun: (el) => { const it = curMenu[+el.dataset.n]; closeSheet(); it?.fn?.(); },
   "sess-share": (el) => { const s = store.get("sessions", el.dataset.id); if (s) shareSheet("הודעה להורים", sessionMessage(store.get("groups", s.groupId), s, planOf(s))); },
   "obj-menu": (el) => {
@@ -801,7 +827,7 @@ function viewPlayer(pid) {
       ${bs.length ? `<div class="badges">${bs.map((b) => `<button class="badge" data-act="badge-del" data-id="${b.id}" title="הסרה">${badgeDot(b.type, 34)}<b>${BADGES[b.type]?.label || ""}</b><small>${fmtShort(b.date)}${b.note ? " · " + esc(b.note) : ""}</small></button>`).join("")}</div>` : `<p class="sub" style="margin:0 0 8px">עוד לא חולקו תגיות.</p>`}
       <button class="btn small ball" data-act="badge-give" data-id="${pid}">${ICON.medal} חלוקת תגית</button></section>
     ${p.notes ? `<section class="card statcard"><h3>הערות מאמן</h3><p style="margin:0;white-space:pre-wrap">${esc(p.notes)}</p></section>` : ""}
-    ${p.parentPhone ? `<div class="contact" style="margin-top:12px"><a class="btn small" href="tel:${esc(p.parentPhone)}">התקשרות ל${esc(p.parentName || "הורה")}</a><a class="btn small ghost" target="_blank" rel="noopener" href="${waLink(p.parentPhone)}">וואטסאפ</a></div>` : ""}
+    ${p.parentPhone ? `<div class="contact" style="margin-top:12px"><a class="btn small" href="tel:${esc(p.parentPhone)}">התקשרות להורה</a><a class="btn small" target="_blank" rel="noopener" href="${waLink(p.parentPhone)}">וואטסאפ</a></div>` : ""}
     <button class="btn ghost block" data-act="player-edit" data-id="${pid}" style="margin-top:16px">עריכת פרטי הילד</button>`, "groups");
 }
 async function fillShareBox() {
