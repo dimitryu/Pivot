@@ -10,11 +10,11 @@ import {
 } from "./lib.js";
 import {
   runTimer, quickTimerSheet, stepsOf, assessmentsOf, assessSheet, badgeSheet, badgeDot, teamsSheet, shareSheet, sessionMessage, starMessage,
-  matchMessage, printPlan, exportGroupIcs, matchForm, matchResult, RESULT_LABEL
+  matchMessage, printPlan, matchForm, matchResult, RESULT_LABEL
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.6.0";
+const VERSION = "3.6.1";
 
 /* ---------- נתונים נגזרים ---------- */
 // כמה אימונים באותו יום: האימון השני והלאה מסומנים במספר
@@ -42,10 +42,10 @@ function planOf(s) {
 let live = true;
 let pageMenu = null, curMenu = [];
 const rememberGroup = (id) => { try { if (id) localStorage.setItem("pivot.lastGroup", id); } catch {} };
-function hero({ title, sub = "", back = "", compact = false, tabs = "", menu = null, menuTitle = "פעולות" }) {
+function hero({ title, sub = "", back = "", ver = false, compact = false, tabs = "", menu = null, menuTitle = "פעולות" }) {
   pageMenu = menu ? { title: menuTitle, items: menu } : null;
   return `<header class="hero ${compact ? "compact" : ""}">${courtSVG()}<div class="wrap">
-    <div class="topbar">${back ? `<button class="back" data-go="${back}" aria-label="חזרה">${ICON.back}</button>` : `<span class="brand"><i></i>פיבוט</span>`}${menu ? `<button class="act-pill" data-act="page-menu">${ICON.dots}<span>פעולות</span></button>` : ""}</div>
+    <div class="topbar">${back ? `<button class="back" data-go="${back}" aria-label="חזרה">${ICON.back}</button>` : ver ? `<span class="vtag">v${VERSION}</span>` : `<span class="brand"><i></i>פיבוט</span>`}${menu ? `<button class="act-pill" data-act="page-menu">${ICON.dots}<span>פעולות</span></button>` : ""}</div>
     <h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}${tabs}</div></header>`;
 }
 function showMenu(title, items) {
@@ -111,14 +111,15 @@ function viewGroup(gid, tab = "players") {
   const players = playersOf(gid), sessions = sessionsOf(gid);
   const tabs = tabsBar([["players", `ילדים`, `#/g/${gid}`], ["sessions", "אימונים", `#/g/${gid}/sessions`], ["matches", "משחקים", `#/g/${gid}/matches`], ["stars", "מצטיינים", `#/g/${gid}/stars`], ["stats", "נתונים", `#/g/${gid}/stats`]], tab);
   const newSession = `<button class="btn ball block" data-act="session-new" ${players.length ? "" : "disabled"} style="margin-bottom:16px">אימון חדש</button>`;
+  const newChild = `<button class="btn ball block" data-act="player-new" style="margin-bottom:16px">${ICON.plus} ילד חדש</button>`;
   let body = "";
   if (tab === "players") {
     const rows = players.map((p) => { const r = rate(p.id, gid), st = starsOf(p.id);
       return `<div class="rowx"><button class="row" data-go="#/p/${p.id}">${avatar(p, groupColor(g))}
         <span class="grow"><div class="name">${esc(p.name)}${p.health ? ` <span class="hl inline" title="רגישות בריאותית">${ICON.alert}</span>` : ""}</div><div class="sub">${r === null ? esc(p.parentName || "") : `הגיע ב-${r}% מהאימונים`}${` · ${p.perWeek || 2} בשבוע`}</div>${missingChips(p)}</span>${st ? `<span class="chip">${ICON.star} ${st}</span>` : ""}</button>
         <span class="rowacts">${p.parentPhone ? `<a class="qbtn" href="tel:${esc(p.parentPhone)}" aria-label="התקשרות להורה">${ICON.phone}</a>` : ""}<button class="qbtn soft" data-act="obj-menu" data-kind="player" data-id="${p.id}" aria-label="עוד פעולות">${ICON.dots}</button></span></div>`; }).join("");
-    body = `${birthdayCard(g, players)}${newSession}${players.length ? `<p class="count">${players.length === 1 ? "ילד אחד" : players.length + " ילדים"} בקבוצה</p>` : ""}${players.length ? `<div class="card">${rows}</div>` : `<div class="card empty"><h3>אין עדיין ילדים בקבוצה</h3><p>הוסיפו את הילדים כדי לסמן נוכחות.</p></div>`}
-      <button class="addrow" data-act="player-new">${ICON.plus} הוספת ילד</button>`;
+    body = `${birthdayCard(g, players)}${newChild}${players.length ? `<p class="count">${players.length === 1 ? "ילד אחד" : players.length + " ילדים"} בקבוצה</p>` : ""}${players.length ? `<div class="card">${rows}</div>` : `<div class="card empty"><h3>אין עדיין ילדים בקבוצה</h3><p>הוסיפו את הילדים כדי לסמן נוכחות.</p></div>`}
+`;
   } else if (tab === "matches") {
     body = matchesView(g);
   } else if (tab === "sessions") {
@@ -129,8 +130,8 @@ function viewGroup(gid, tab = "players") {
     body = `${newSession}${sessions.length ? `<div class="card">${rows}</div>` : `<div class="card empty"><h3>עוד לא היו אימונים</h3><p>לחצו על "אימון חדש" בתחילת האימון הבא.</p></div>`}`;
   } else if (tab === "stars") body = starsView(g, players);
   else body = renderStats(gid, statsPeriod, statsRange, payMonth);
-  const menu = [{ i: ICON.plus, t: "הוספת ילד", fn: () => actions["player-new"]() }, { i: ICON.cal, t: "ימי האימון ליומן", fn: () => actions["group-ics"]() }, { i: ICON.settings, t: "עריכת פרטי הקבוצה", fn: () => actions["group-edit"]() }];
-  page(hero({ title: g.name, sub: [g.ages, gradesLabel(g.grades), daysLabel(g), g.place].filter(Boolean).join(" · "), back: "#/", compact: true, tabs, menu, menuTitle: `פעולות: ${g.name}` }), body, "groups");
+  const menu = [{ i: ICON.plus, t: "הוספת ילד", fn: () => actions["player-new"]() }, { i: ICON.settings, t: "עריכת פרטי הקבוצה", fn: () => actions["group-edit"]() }];
+  page(hero({ title: g.name, sub: [g.ages, gradesLabel(g.grades), daysLabel(g), g.place].filter(Boolean).join(" · "), back: "", ver: true, compact: true, tabs, menu, menuTitle: `פעולות: ${g.name}` }), body, "groups");
 }
 
 /* ---------- מצטייני החודש ---------- */
@@ -434,7 +435,7 @@ function groupForm(g = {}) {
     const paintTimes = () => {
       document.querySelectorAll("#times input[data-day]").forEach((i) => (times[i.dataset.day] = i.value));
       const sel = [...root.querySelectorAll('input[name="d"]:checked')].map((i) => +i.value);
-      $("#times").innerHTML = sel.length ? `<div class="field"><label>שעת אימון לכל יום</label>${sel.map((d) => `<div class="trow"><span>יום ${DAY_SHORT[d]}</span><input type="time" data-day="${d}" value="${esc(times[d] || "")}" aria-label="שעה ביום ${DAY_SHORT[d]}"></div>`).join("")}</div>` : "";
+      $("#times").innerHTML = sel.length ? `<div class="field"><label>שעת אימון לכל יום</label>${sel.map((d) => `<div class="trow"><span>יום ${DAY_SHORT[d]}</span><input type="text" inputmode="numeric" maxlength="5" placeholder="17:00" dir="ltr" class="t24" data-day="${d}" value="${esc(times[d] || "")}" aria-label="שעה ביום ${DAY_SHORT[d]}"></div>`).join("")}</div>` : "";
     };
     root.querySelectorAll('input[name="d"]').forEach((i) => i.addEventListener("change", paintTimes)); paintTimes();
     $("#gf").addEventListener("submit", async (e) => {
@@ -659,7 +660,6 @@ const actions = {
     printPlan({ group: store.get("groups", s.groupId), date: s.date, present: presentCount(s), plan: pl, notes: s.notes }); },
   "summary-share": () => { const s = store.get("sessions", location.hash.split("/")[2]); shareSheet("הודעה להורים", sessionMessage(store.get("groups", s.groupId), s, planOf(s))); },
   "star-share": () => { const g = store.get("groups", curGid()), a = store.get("awards", `${g.id}_${starMonth}`), p = a && store.get("players", a.playerId); if (p) shareSheet("הודעה על מצטיין החודש", starMessage(g, p, starMonth, a.note)); },
-  "group-ics": () => exportGroupIcs(store.get("groups", curGid())),
   assess: (el) => assessSheet(store.get("players", el.dataset.id)),
   "badge-give": (el) => badgeSheet(store.get("players", el.dataset.id)),
   "badge-quick": async (el) => { const p = store.get("players", el.dataset.id); await store.save("badges", { playerId: p.id, groupId: p.groupId, type: el.dataset.t, date: todayStr(), note: "" }); toast("התגית הוענקה"); },
@@ -733,6 +733,13 @@ function remindersCard(groups) {
     for (const { p, date, age } of birthdaysInWeek(pls)) {
       const md = `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
       if (md !== today.slice(5) && md !== tmrStr.slice(5)) items.push(`יום הולדת ${age} ל${p.name} (${g.name}) ביום ${DAY_SHORT[date.getDay()]} ${dmy(date).slice(0, 5)}`);
+    }
+    if (pls.length) {
+      const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, prev = ym(new Date(now.getFullYear(), now.getMonth() - 1, 1)), cur = ym(now);
+      const hasStar = (m) => store.all("awards").some((a) => a.groupId === g.id && a.month === m);
+      const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate();
+      if (!hasStar(prev) && store.all("sessions").some((x) => x.groupId === g.id && x.date.slice(0, 7) === prev)) items.push(`<a href="#/g/${g.id}/stars">עוד לא נבחר מצטיין חודש קודם: ${esc(g.name)}</a>`);
+      if (daysLeft <= 7 && !hasStar(cur)) items.push(`<a href="#/g/${g.id}/stars">השבוע האחרון בחודש ועוד אין מצטיין החודש: ${esc(g.name)}</a>`);
     }
     if (pls.length && !store.get("awards", `${g.id}_W${wk}`)) items.push(`<a href="#/g/${g.id}/stars">עוד לא נבחרו מקבלי פרס שבועי: ${esc(g.name)}</a>`);
   }

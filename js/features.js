@@ -140,11 +140,10 @@ export function teamsSheet(players, color) {
 export function shareSheet(title, text) {
   openSheet(`<h2>${esc(title)}</h2><div class="field"><label for="shtxt">אפשר לערוך את ההודעה לפני השליחה</label><textarea id="shtxt" rows="9">${esc(text)}</textarea></div>
     <div class="sheet-actions sticky"><button class="btn ball block" id="shwa">שליחה בווטסאפ</button>
-    <div class="two"><button class="btn ghost" id="shnat">${ICON.share} שיתוף</button><button class="btn ghost" id="shcp">העתקה</button></div><button class="btn ghost block" data-close>סגירה</button></div>`,
+    <button class="btn ghost block" id="shcp">העתקה</button><button class="btn ghost block" data-close>סגירה</button></div>`,
   () => {
     const t = () => $("#shtxt").value;
     $("#shwa").onclick = () => window.open("https://wa.me/?text=" + encodeURIComponent(t()), "_blank", "noopener");
-    $("#shnat").onclick = () => (navigator.share ? navigator.share({ text: t() }).catch(() => {}) : toast("השיתוף לא נתמך במכשיר הזה"));
     $("#shcp").onclick = () => navigator.clipboard?.writeText(t()).then(() => toast("הועתק"), () => toast("אי אפשר להעתיק"));
   });
 }
@@ -177,20 +176,6 @@ export function printPlan({ group, date, present, plan, notes }) {
 }
 window.addEventListener("afterprint", () => document.body.classList.remove("printing"));
 
-/* ---------- יומן (ics) ---------- */
-export function exportGroupIcs(g) {
-  const sched = scheduleOf(g); if (!sched.length) return toast("קודם הגדירו ימי אימון בפרטי הקבוצה");
-  const BY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"], now = new Date();
-  const events = sched.map((x) => { const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + ((x.day - d.getDay() + 7) % 7));
-    return { uid: `${g.id}-${x.day}`, start: icsStamp(d, x.time || "17:00"), minutes: 60, rrule: `FREQ=WEEKLY;BYDAY=${BY[x.day]}`, title: `אימון כדור יד: ${g.name}`, place: g.place, alarm: 60 }; });
-  downloadText(`pivot-${g.name}.ics`, buildIcs(events), "text/calendar"); toast("הקובץ הורד. פתחו אותו כדי להוסיף ליומן עם תזכורת");
-}
-export function exportMatchIcs(g, m) {
-  const d = new Date(m.date + "T12:00:00");
-  downloadText(`pivot-match-${m.date}.ics`, buildIcs([{ uid: m.id, start: icsStamp(d, m.time || "17:00"), minutes: 90, title: `משחק: ${g.name}${m.opponent ? " נגד " + m.opponent : ""}`, place: m.place, alarm: 120 }]), "text/calendar");
-  toast("הקובץ הורד. פתחו אותו כדי להוסיף ליומן");
-}
-
 /* ---------- משחקים ---------- */
 export function matchResult(m) {
   if (m.ourScore === "" || m.ourScore == null || m.theirScore === "" || m.theirScore == null) return null;
@@ -202,20 +187,19 @@ export function matchForm(g, m = {}, onShare) {
   openSheet(`<h2>${m.id ? "פרטי המשחק" : "משחק חדש"}</h2><form id="mf">
     <div class="two"><div class="field"><label for="mk">סוג</label><select id="mk">${Object.entries(MATCH_KINDS).map(([k, v]) => `<option value="${k}" ${(m.kind || "friendly") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
     <div class="field"><label for="md">תאריך</label><input id="md" type="date" required value="${esc(m.date || todayStr())}"></div></div>
-    <div class="two"><div class="field"><label for="mt">שעה</label><input id="mt" type="time" value="${esc(m.time)}"></div><div class="field"><label for="mo">נגד מי</label><input id="mo" value="${esc(m.opponent)}" placeholder="שם הקבוצה"></div></div>
+    <div class="two"><div class="field"><label for="mt">שעה</label><input id="mt" type="text" inputmode="numeric" maxlength="5" placeholder="17:00" dir="ltr" class="t24" value="${esc(m.time)}"></div><div class="field"><label for="mo">נגד מי</label><input id="mo" value="${esc(m.opponent)}" placeholder="שם הקבוצה"></div></div>
     <div class="field"><label for="mp">מקום</label><input id="mp" value="${esc(m.place)}"></div>
     <div class="two"><div class="field"><label for="ms1">התוצאה שלנו</label><input id="ms1" type="number" inputmode="numeric" min="0" value="${esc(m.ourScore ?? "")}"></div><div class="field"><label for="ms2">התוצאה שלהם</label><input id="ms2" type="number" inputmode="numeric" min="0" value="${esc(m.theirScore ?? "")}"></div></div>
     <div class="field"><label>ציוד למשחק</label><div class="gear">${GEAR.map((x) => `<label class="chk"><input type="checkbox" data-g="${esc(x)}" ${gear[x] ? "checked" : ""}> ${x}</label>`).join("")}</div></div>
     <div class="field"><label for="mn">הערות</label><textarea id="mn" rows="3">${esc(m.notes)}</textarea></div>
     <div class="sheet-actions sticky"><button class="btn ball block" type="submit">שמירה</button>
-    ${m.id ? `<div class="two"><button class="btn ghost" type="button" id="mshare">${ICON.share} הודעה להורים</button><button class="btn ghost" type="button" id="mcal">${ICON.cal} ליומן</button></div><button class="btn danger block" type="button" id="mdel">מחיקת המשחק</button>` : ""}
+    ${m.id ? `<button class="btn ghost block" type="button" id="mshare">${ICON.share} הודעה להורים</button><button class="btn danger block" type="button" id="mdel">מחיקת המשחק</button>` : ""}
     <button class="btn ghost block" type="button" data-close>סגירה</button></div></form>`,
   (root) => {
     const read = () => ({ ...m, groupId: g.id, kind: $("#mk").value, date: $("#md").value, time: $("#mt").value, opponent: $("#mo").value.trim(), place: $("#mp").value.trim(),
       ourScore: $("#ms1").value, theirScore: $("#ms2").value, notes: $("#mn").value.trim(), gear: Object.fromEntries([...root.querySelectorAll("[data-g]")].map((c) => [c.dataset.g, c.checked])) });
     $("#mf").addEventListener("submit", async (e) => { e.preventDefault(); await store.save("matches", read()); closeSheet(); toast("המשחק נשמר"); });
     $("#mshare")?.addEventListener("click", () => { const mm = read(); closeSheet(); onShare(mm); });
-    $("#mcal")?.addEventListener("click", () => exportMatchIcs(g, read()));
     $("#mdel")?.addEventListener("click", async () => { if (confirm("למחוק את המשחק?")) { await store.remove("matches", m.id); closeSheet(); } });
   });
 }

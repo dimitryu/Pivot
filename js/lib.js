@@ -191,3 +191,15 @@ export const gradesLabel = (arr) => {
 export const fitsGrades = (drillGrades, groupGrades) => !drillGrades?.length || !groupGrades?.length || drillGrades.some((x) => groupGrades.includes(x));
 export const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const weekStartStr = (ref = new Date()) => isoOf(weekRange(ref)[0]);
+
+/* שדות שעה בפורמט 24 שעות (HH:MM), בלי AM/PM */
+document.addEventListener("input", (e) => {
+  const t = e.target; if (!t.classList?.contains("t24")) return;
+  let v = t.value.replace(/\D/g, "").slice(0, 4); if (v.length > 2) v = v.slice(0, 2) + ":" + v.slice(2); t.value = v;
+});
+document.addEventListener("focusout", (e) => {
+  const t = e.target; if (!t.classList?.contains("t24") || !t.value) return;
+  const d = t.value.replace(/\D/g, ""); let h, m;
+  if (d.length <= 2) { h = +d; m = 0; } else if (d.length === 3) { h = +d[0]; m = +d.slice(1); } else { h = +d.slice(0, 2); m = +d.slice(2); }
+  t.value = h > 23 || m > 59 ? "" : String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+});
