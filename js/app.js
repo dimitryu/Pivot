@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.6.2";
+const VERSION = "3.7.0";
 
 /* ---------- נתונים נגזרים ---------- */
 // כמה אימונים באותו יום: האימון השני והלאה מסומנים במספר
@@ -157,15 +157,16 @@ function viewGroup(gid, tab = "players") {
 function starsView(g, players) {
   const awards = store.all("awards").filter((a) => a.groupId === g.id && a.month).sort((a, b) => b.month.localeCompare(a.month));
   const cur = awards.find((a) => a.month === starMonth), curP = cur && players.find((p) => p.id === cur.playerId);
-  const months = lastMonths(12);
+  const months = lastMonths(36);
   const picker = `<div class="field" style="margin-bottom:12px"><label for="sm">חודש</label><select id="sm" data-act-change="star-month">${months.map((m) => `<option value="${m}" ${m === starMonth ? "selected" : ""}>${monthLabel(m)}</option>`).join("")}</select></div>`;
   const hero2 = curP
     ? `<div class="starcard">${avatar(curP, groupColor(g))}<div><small>מצטיין ${monthLabel(starMonth)}</small><h3>${esc(curP.name)}</h3>${cur.note ? `<p>${esc(cur.note)}</p>` : ""}</div></div>
        <div class="two" style="margin-top:12px"><button class="btn ghost" data-act="star-share">${ICON.share} הודעה להורים</button><button class="btn ghost" data-act="star-pick">שינוי המצטיין</button></div>`
     : `<div class="card empty"><h3>עוד לא נבחר מצטיין ל${monthLabel(starMonth)}</h3><button class="btn ball" data-act="star-pick" ${players.length ? "" : "disabled"}>בחירת מצטיין החודש</button></div>`;
-  const hist = awards.map((a) => { const p = players.find((x) => x.id === a.playerId);
-    return p ? `<div class="row" style="cursor:default">${avatar(p, groupColor(g))}<span class="grow"><div class="name">${esc(p.name)}</div><div class="sub">${monthLabel(a.month)}${a.note ? " · " + esc(a.note) : ""}</div></span>${ICON.star}</div>` : ""; }).join("");
-  return `${weekView(g, players)}<div class="section-title"><h2>מצטיין החודש</h2></div>${picker}${hero2}<div class="section-title"><h2>היסטוריה</h2></div>${hist ? `<div class="card">${hist}</div>` : `<div class="card empty"><p>המצטיינים יופיעו כאן לפי חודשים.</p></div>`}`;
+  const hist = lastMonths(12).map((m) => { const a = awards.find((x) => x.month === m), p = a && players.find((x) => x.id === a.playerId);
+    return p ? `<div class="rowx"><div class="row" style="cursor:default">${avatar(p, groupColor(g))}<span class="grow"><div class="name">${esc(p.name)}</div><div class="sub">${monthLabel(m)}${a.note ? " · " + esc(a.note) : ""}</div></span>${ICON.star}</div><span class="rowacts"><button class="qbtn soft" data-act="star-month-pick" data-m="${m}" aria-label="שינוי המצטיין של ${monthLabel(m)}">${ICON.settings}</button></span></div>`
+      : `<div class="rowx"><div class="row" style="cursor:default"><span class="grow"><div class="name sub">${monthLabel(m)}: לא נבחר מצטיין</div></span></div><span class="rowacts"><button class="btn small ghost" data-act="star-month-pick" data-m="${m}" ${players.length ? "" : "disabled"}>סימון מצטיין</button></span></div>`; }).join("");
+  return `${weekView(g, players)}<div class="section-title"><h2>מצטיין החודש</h2></div>${picker}${hero2}<div class="section-title"><h2>חודשים קודמים</h2></div><div class="card">${hist}</div>`;
 }
 /* ---------- פרס השבוע (כמה ילדים אפשר) ---------- */
 let starWeek = weekStartStr();
@@ -588,6 +589,7 @@ const actions = {
   "player-edit": (el) => { const p = store.get("players", el.dataset.id); playerForm(p?.groupId || curGid(), p); },
   period: (el) => { statsPeriod = el.dataset.p; route(); },
   "star-pick": () => starForm(curGid()),
+  "star-month-pick": (el) => { starMonth = el.dataset.m; route(); starForm(curGid()); },
   "week-pick": () => weekForm(curGid()),
   "week-nav": (el) => { starWeek = shiftWeek(starWeek, +el.dataset.d); if (starWeek > weekStartStr()) starWeek = weekStartStr(); route(); },
   "week-share": () => { const g = store.get("groups", curGid()), a = store.get("awards", weekId(g.id)), names = (a?.playerIds || []).map((id) => store.get("players", id)?.name).filter(Boolean);
