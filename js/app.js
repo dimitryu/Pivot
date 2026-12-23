@@ -1,7 +1,7 @@
 import { store } from "./store.js";
 import { SEED_DRILLS, seedGrades } from "./seed.js";
 import { randomPlan, planFromSaved, swapDrill, snapOf, stageMinutes, stageList, emptyStages } from "./planner.js";
-import { renderStats, PAY_STATUS } from "./stats.js";
+import { renderStats, PAY_STATUS, groupPay, payMoney } from "./stats.js";
 import { aiBuildPlan, aiNewDrill, aiKey, setAiKey, aiModel, setAiModel, MODELS } from "./ai.js";
 import {
   $, esc, COLORS, ICON, STAGES, STAGE, FOCUS, DAY_SHORT, courtSVG, jersey, avatar, todayStr, fmtDate, fmtShort, monthLabel,
@@ -14,7 +14,7 @@ import {
 } from "./features.js";
 
 const app = $("#app");
-const VERSION = "3.7.0";
+const VERSION = "3.8.0";
 
 /* ---------- נתונים נגזרים ---------- */
 // כמה אימונים באותו יום: האימון השני והלאה מסומנים במספר
@@ -62,7 +62,7 @@ function showGlobalMenu() {
   }
   secs.push(["קבוצות", [{ i: ICON.plus, t: "קבוצה חדשה", fn: A("group-new") }, { i: ICON.groups, t: "כל הקבוצות (מסך הבית)", fn: () => go("#/") }]]);
   secs.push(["תוכניות וספריית תרגילים", [{ i: ICON.plus, t: "תוכנית אימון חדשה", fn: A("plan-new") }, { i: ICON.plus, t: "תרגיל חדש בספרייה", fn: A("drill-new", { stage: "basics" }) }, { i: ICON.plans, t: "ספריית התרגילים", fn: () => go("#/plans/library") }]]);
-  secs.push(["גיבוי והגדרות", [{ i: ICON.settings, t: "הגדרות", fn: () => go("#/settings") }, { i: ICON.share, t: "גיבוי הנתונים לקובץ", fn: A("export") }, { i: ICON.swap, t: "שחזור נתונים מקובץ", fn: A("import") }, { i: ICON.x, t: "יציאה מהחשבון", danger: true, fn: A("signout") }]]);
+  secs.push(["גיבוי והגדרות", [{ i: ICON.settings, t: "הגדרות", fn: () => go("#/settings") }, { i: ICON.medal, t: "חישוב משכורת חודשית", fn: () => go("#/settings") }, { i: ICON.share, t: "גיבוי הנתונים לקובץ", fn: A("export") }, { i: ICON.swap, t: "שחזור נתונים מקובץ", fn: A("import") }, { i: ICON.x, t: "יציאה מהחשבון", danger: true, fn: A("signout") }]]);
   curMenu = []; let html = "";
   for (const [h, items] of secs) { html += `<h3 class="mh">${esc(h)}</h3>` + items.map((it) => { curMenu.push(it); return `<button class="mi ${it.danger ? "danger" : ""}" data-act="mrun" data-n="${curMenu.length - 1}"><span class="mic">${it.i || ""}</span>${esc(it.t)}</button>`; }).join(""); }
   openSheet(`<h2>כל הפעולות</h2><div class="menu">${html}</div><button class="btn ghost block" data-close style="margin-top:14px">סגירה</button>`);
@@ -412,11 +412,23 @@ function customDrillSheet(stage, onAdd) {
 }
 
 /* ---------- הגדרות ---------- */
+function salaryCard() {
+  const gs = store.all("groups"), isNow = payMonth >= todayStr().slice(0, 7);
+  const rows = gs.map((g) => ({ g, r: groupPay(g, store.all("players").filter((p) => p.groupId === g.id), payMonth) }));
+  const sum = rows.reduce((x, o) => x + o.r.coach, 0);
+  return `<div class="section-title"><h2>משכורת חודשית</h2></div><div class="card" style="padding:16px">
+    <div class="paynav"><button class="btn small ghost" data-act="pay-month" data-d="-1" aria-label="חודש קודם">${ICON.chev}</button><b>${esc(monthLabel(payMonth))}</b><button class="btn small ghost" data-act="pay-month" data-d="1" aria-label="חודש הבא" ${isNow ? "disabled" : ""}>${ICON.chev}</button></div>
+    ${rows.length ? rows.map(({ g, r }) => `<div class="prow"><span>${esc(g.name)}</span><small>${r.pct ? `הכנסות ${payMoney(r.total)} · ${r.pct}%` : "לא נבחר סטטוס מאמן"}</small><b>${r.pct ? payMoney(r.coach) : "—"}</b></div>`).join("") : `<p class="sub">אין קבוצות עדיין.</p>`}
+    <div class="ptotal"><div class="pay"><span>סה"כ משכורת החודש</span><b>${payMoney(sum)}</b></div></div>
+    ${isNow ? `<p class="sub" style="margin:8px 0 0">חישוב יחסי עד היום.</p>` : ""}
+    <p class="sub" style="margin:8px 0 0;font-size:13px">סטטוס המאמן והפירוט לכל קבוצה: בקבוצה, בלשונית "נתונים".</p>
+    ${rows.length ? `<div class="two" style="margin-top:10px">${rows.slice(0, 2).map(({ g }) => `<button class="btn ghost small" data-go="#/g/${g.id}/stats">${esc(g.name)}: פירוט</button>`).join("")}</div>` : ""}</div>`;
+}
 function viewSettings() {
   live = true;
   const last = localStorage.getItem("pivot.lastBackup");
   page(hero({ title: "הגדרות", sub: store.isCloud ? store.user?.email : "מצב מקומי (נתונים במכשיר בלבד)" }),
-    `<div class="section-title"><h2>גיבוי</h2></div><div class="card" style="padding:16px">
+    `${salaryCard()}<div class="section-title"><h2>גיבוי</h2></div><div class="card" style="padding:16px">
       <p style="margin-top:0">${store.isCloud ? "הנתונים נשמרים בענן ומסתנכרנים בין הטלפון והמחשב. גיבוי לקובץ הוא ביטוח נוסף." : "הנתונים נשמרים רק במכשיר הזה. גבו לקובץ כדי לא לאבד אותם."}</p>
       <p class="sub" style="color:var(--ink-soft);margin-top:0">${last ? "גיבוי אחרון: " + dmy(new Date(+last)) : "עוד לא בוצע גיבוי לקובץ"}</p>
       <div class="two"><button class="btn" data-act="export">גיבוי לקובץ</button><button class="btn ghost" data-act="import">שחזור מקובץ</button></div>

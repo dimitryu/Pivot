@@ -28,6 +28,12 @@ export function monthFraction(startDate, month) {
   if (from > end) return 0;
   return (end - from + 1) / dim;
 }
+export function groupPay(g, players, month) {
+  const st = PAY_STATUS[g.payStatus], pct = g.payPct !== undefined && g.payPct !== "" ? +g.payPct : st?.pct;
+  const total = players.reduce((a, p) => { const fr = monthFraction(p.startDate, month); return a + feeOf(+p.perWeek || 2) * fr; }, 0);
+  return { total, pct, coach: pct ? (total * pct) / 100 : 0 };
+}
+export { money as payMoney };
 export function payCard(card, g, players, month) {
   const isNow = month >= todayStr().slice(0, 7), st = PAY_STATUS[g.payStatus], pct = g.payPct !== undefined && g.payPct !== "" ? +g.payPct : st?.pct;
   const rows = players.map((p) => { const pw = +p.perWeek || 2, fee = feeOf(pw), fr = monthFraction(p.startDate, month); return { p, pw, fee, fr, amt: fee * fr }; }).filter((r) => r.fr > 0);
